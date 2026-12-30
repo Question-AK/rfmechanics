@@ -37,6 +37,8 @@ public sealed class HalfGiantAnimalCarryModSystem : ModSystem
     private readonly List<ThrownCreature> thrownCreatures = new();
     private readonly Cuboidd thrownBox = new();
     private readonly Cuboidd targetBox = new();
+
+    private readonly Dictionary<string, long> lastRockPull = new Dictionary<string, long>();
     private ICoreServerAPI? sapi;
     private TagSetFast animalTag;
     private bool animalTagAvailable;
@@ -46,177 +48,227 @@ public sealed class HalfGiantAnimalCarryModSystem : ModSystem
         sapi = api;
         animalTagAvailable = api.EntityTagRegistry.TryCreateTagSet(out animalTag, "animal") == TagRegistryError.None;
         api.Event.RegisterGameTickListener(TickThrownCreatures, 50);
-        api.ChatCommands.Create("rfhalfgiantcarry")
-            .WithDescription("Capture an eligible animal or drifter into a Half-Giant's offhand, release one carried in either hand, or pull a corner rock loose.")
-            .RequiresPrivilege(Privilege.chat)
+        api.Event.PlayerDisconnect += ForgetRockPull;
+        api.ChatCommands.Create("rfhalfgiantcarry").WithDescription("Capture an eligible animal or drifter into a Half-Giant's offhand, release one carried in either hand, or pull a corner rock loose.").RequiresPrivilege(Privilege.chat)
             .BeginSubCommand("use")
-            .HandleWith(args => Use(args.Caller.Player))
+            .HandleWith((TextCommandCallingArgs args) => Use(args.Caller.Player))
+            .EndSubCommand()
+            .BeginSubCommand("pull")
+            .HandleWith((TextCommandCallingArgs args) => PullRock(args.Caller.Player))
             .EndSubCommand();
     }
 
     private TextCommandResult Use(IPlayer? player)
     {
-        RFMechanicsConfig? config = RFMechanicsModSystem.Config;
+        RFMechanicsConfig config = RFMechanicsModSystem.Config;
         if (sapi == null || player?.Entity == null || config == null)
-            return TextCommandResult.Success("Animal carrying is unavailable.");
-        bool pullsRock = config.EnableHalfGiantRockPull && player.CurrentEntitySelection?.Entity == null && player.CurrentBlockSelection != null;
-        if (!config.EnableHalfGiantAnimalCarry && !pullsRock)
-            return TextCommandResult.Success("Animal carrying is disabled.");
-        if (!RaceTraits.HasTrait(player, config.HalfGiantTraitCode))
-            return TextCommandResult.Success("Only Half-Giants can carry animals.");
-
-        if (config.EnableHalfGiantAnimalCarry)
         {
-            ItemSlot? offhand = player.Entity.LeftHandItemSlot;
-            if (offhand != null && IsCarriedAnimal(offhand.Itemstack))
-                return Release(player, offhand, config);
-
-            ItemSlot? mainHand = player.InventoryManager.ActiveHotbarSlot;
-            if (mainHand != null && IsCarriedAnimal(mainHand.Itemstack))
-                return Release(player, mainHand, config);
-
-            if (!pullsRock)
-            {
-                return offhand == null
-                    ? TextCommandResult.Success("Your offhand is unavailable.")
-                    : Capture(player, offhand, config);
-            }
+            return TextCommandResult.Success("Animal carrying is unavailable.");
         }
+        if (!config.EnableHalfGiantAnimalCarry)
+        {
+            return TextCommandResult.Success("Animal carrying is disabled.");
+        }
+        if (!RaceTraits.HasTrait(player, config.HalfGiantTraitCode))
+        {
+            return TextCommandResult.Success("Only Half-Giants can carry animals.");
+        }
+        ItemSlot leftHandItemSlot = player.Entity.LeftHandItemSlot;
+        if (leftHandItemSlot != null && IsCarriedAnimal(leftHandItemSlot.Itemstack))
+        {
+            return Release(player, leftHandItemSlot, config);
+        }
+        ItemSlot activeHotbarSlot = player.InventoryManager.ActiveHotbarSlot;
+        if (activeHotbarSlot != null && IsCarriedAnimal(activeHotbarSlot.Itemstack))
+        {
+            return Release(player, activeHotbarSlot, config);
+        }
+        if (leftHandItemSlot != null)
+        {
+            return Capture(player, leftHandItemSlot, config);
+        }
+        return TextCommandResult.Success("Your offhand is unavailable.");
+    }
 
+    private TextCommandResult PullRock(IPlayer? player)
+    {
+        RFMechanicsConfig config = RFMechanicsModSystem.Config;
+        if (sapi == null || player?.Entity == null || config == null)
+        {
+            return TextCommandResult.Success("Animal carrying is unavailable.");
+        }
+        if (!config.EnableHalfGiantRockPull)
+        {
+            return TextCommandResult.Success("Rocks cannot be pulled loose.");
+        }
+        if (!RaceTraits.HasTrait(player, config.HalfGiantTraitCode))
+        {
+            return TextCommandResult.Success("Only Half-Giants can pull rocks loose.");
+        }
+        long elapsedMilliseconds = sapi.World.ElapsedMilliseconds;
+        if (lastRockPull.TryGetValue(player.PlayerUID, out var value) && (double)(elapsedMilliseconds - value) < config.HalfGiantRockPullSeconds * 1000.0)
+        {
+            return TextCommandResult.Success("Rocks cannot be pulled loose.");
+        }
+        lastRockPull[player.PlayerUID] = elapsedMilliseconds;
         return HalfGiantRockPull.Pull(sapi, player, config);
+    }
+
+    private void ForgetRockPull(IServerPlayer player)
+    {
+        lastRockPull.Remove(player.PlayerUID);
     }
 
     private TextCommandResult Capture(IPlayer player, ItemSlot offhand, RFMechanicsConfig config)
     {
         if (!offhand.Empty)
+        {
             return TextCommandResult.Success("Your offhand must be empty.");
-
-        Entity? target = player.CurrentEntitySelection?.Entity ?? FindNearbyCarryTarget(player.Entity, config);
-        if (target is not EntityAgent agent || target is EntityPlayer)
+        }
+        Entity entity = player.CurrentEntitySelection?.Entity ?? FindNearbyCarryTarget(player.Entity, config);
+        if (!(entity is EntityAgent entityAgent) || entity is EntityPlayer)
+        {
             return TextCommandResult.Success("Look at a living animal or drifter to carry it.");
-        if (!target.Alive || target.Pos.Dimension != player.Entity.Pos.Dimension)
+        }
+        if (!entity.Alive || entity.Pos.Dimension != player.Entity.Pos.Dimension)
+        {
             return TextCommandResult.Success("That creature cannot be carried.");
-        bool hasAnimalTag = animalTagAvailable && animalTag.IsFullyContainedIn(target.Tags);
-        HalfGiantCarryAdmission admission = HalfGiantAnimalCarryRules.Admit(hasAnimalTag, target.Code.Path, config.HalfGiantAnimalCarryTagExemptCodePathPrefixes);
-        if (admission == HalfGiantCarryAdmission.Refused)
+        }
+        HalfGiantCarryAdmission halfGiantCarryAdmission = HalfGiantAnimalCarryRules.Admit(animalTagAvailable && animalTag.IsFullyContainedIn(in entity.Tags), entity.Code.Path, config.HalfGiantAnimalCarryTagExemptCodePathPrefixes);
+        if (halfGiantCarryAdmission == HalfGiantCarryAdmission.Refused)
+        {
             return TextCommandResult.Success("That creature cannot be carried.");
-        double reach = HalfGiantAnimalCarryRules.CaptureReach(admission, config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryTagExemptReach);
-        if (!IsWithinReach(player.Entity, target, reach))
+        }
+        double maximumReach = HalfGiantAnimalCarryRules.CaptureReach(halfGiantCarryAdmission, config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryTagExemptReach);
+        if (!IsWithinReach(player.Entity, entity, maximumReach))
+        {
             return TextCommandResult.Success("That creature is out of reach.");
-        if (!sapi!.World.Claims.TryAccess(player, target.Pos.AsBlockPos, EnumBlockAccessFlags.BuildOrBreak))
+        }
+        if (!sapi.World.Claims.TryAccess(player, entity.Pos.AsBlockPos, EnumBlockAccessFlags.BuildOrBreak))
+        {
             return TextCommandResult.Success("You do not have permission to carry that creature here.");
-        if (!HasOwnerAccess(player, agent))
+        }
+        if (!HasOwnerAccess(player, entityAgent))
+        {
             return TextCommandResult.Success("That creature belongs to someone else.");
-        if (!IsOrdinary(agent))
+        }
+        if (!IsOrdinary(entityAgent))
+        {
             return TextCommandResult.Success("Mounted, tethered, or laden creatures cannot be carried.");
-
-        string creatureCode = target.Code.ToShortString();
-        if (!TryGetSizeLimit(config, target.Properties, creatureCode, out double maximumVolume, out double maximumDimension))
+        }
+        string text = entity.Code.ToShortString();
+        if (!TryGetSizeLimit(config, entity.Properties, text, out var maximumVolume, out var maximumDimension))
+        {
             return TextCommandResult.Success("The carry size reference is unavailable.");
-
-        Vec2f collisionSize = target.Properties.CollisionBoxSize;
-        double volume = collisionSize.X * collisionSize.X * collisionSize.Y;
-        double longestDimension = Math.Max(collisionSize.X, collisionSize.Y);
-        if (HalfGiantAnimalCarryRules.MatchesPrefix(config.HalfGiantAnimalCarryDenyCodePathPrefixes, target.Code.Path)
-            || !HalfGiantAnimalCarryRules.IsEligible(
-                true, true, true, true, true, true, true, true, volume, longestDimension,
-                maximumVolume, maximumDimension, creatureCode,
-                config.HalfGiantAnimalCarryAllowCodes, config.HalfGiantAnimalCarryDenyCodes))
+        }
+        Vec2f collisionBoxSize = entity.Properties.CollisionBoxSize;
+        double volume = collisionBoxSize.X * collisionBoxSize.X * collisionBoxSize.Y;
+        double longestDimension = Math.Max(collisionBoxSize.X, collisionBoxSize.Y);
+        if (HalfGiantAnimalCarryRules.MatchesPrefix(config.HalfGiantAnimalCarryDenyCodePathPrefixes, entity.Code.Path) || !HalfGiantAnimalCarryRules.IsEligible(enabled: true, isHalfGiant: true, isLivingAnimal: true, hasEmptyOffhand: true, isVisibleAndInReach: true, hasClaimAccess: true, hasOwnerAccess: true, isOrdinary: true, volume, longestDimension, maximumVolume, maximumDimension, text, config.HalfGiantAnimalCarryAllowCodes, config.HalfGiantAnimalCarryDenyCodes))
         {
             return TextCommandResult.Success("That creature is too large or not allowed for carrying.");
         }
-
-        if (!TrySerialize(agent, out string className, out byte[] bytes) || !TryDeserialize(className, creatureCode, bytes, out _))
+        if (!TrySerialize(entityAgent, out string className, out byte[] bytes) || !TryDeserialize(className, text, bytes, out Entity _))
+        {
             return TextCommandResult.Success("That creature's state could not be safely preserved.");
-        if (!TryResolveDisplayItem(config, creatureCode, out string displayItem))
+        }
+        if (!TryResolveDisplayItem(config, text, out string displayItem))
+        {
             return TextCommandResult.Success("No compatible carried-animal appearance is available.");
-
-        Item? carryItem = sapi.World.GetItem(new AssetLocation("rfmechanics", CarriedAnimalPath));
-        if (carryItem == null)
+        }
+        Item item = sapi.World.GetItem(new AssetLocation("rfmechanics", "carriedanimal"));
+        if (item == null)
+        {
             return TextCommandResult.Success("The carried-animal item is unavailable.");
-
-        var carried = new ItemStack(carryItem);
-        string captureIdentity = Guid.NewGuid().ToString("N");
-        carried.Attributes.SetString(ClassNameKey, className);
-        carried.Attributes.SetString(CreatureCodeKey, creatureCode);
-        carried.Attributes.SetBytes(SerializedKey, bytes);
-        carried.Attributes.SetString(CaptureIdentityKey, captureIdentity);
-        carried.Attributes.SetLong(CapturedAtMillisecondsKey, sapi.World.ElapsedMilliseconds);
-        carried.Attributes.SetString(DisplayItemKey, displayItem);
-        carried.Attributes.SetLong(SourceEntityIdKey, agent.EntityId);
-        carried.Attributes.SetString("capturedBy", player.PlayerUID);
-        carried.Attributes.SetFloat(ItemCarriedAnimal.CreatureSizeKey, target.Properties.Client?.Size ?? 0f);
-        carried.Attributes.SetFloat(ItemCarriedAnimal.HolderSizeKey, player.Entity.Properties.Client?.Size ?? 0f);
-
-        offhand.Itemstack = carried;
+        }
+        ItemStack itemStack = new ItemStack(item);
+        string value = Guid.NewGuid().ToString("N");
+        itemStack.Attributes.SetString("classname", className);
+        itemStack.Attributes.SetString("creaturecode", text);
+        itemStack.Attributes.SetBytes("animalSerialized", bytes);
+        itemStack.Attributes.SetString("carryIdentity", value);
+        itemStack.Attributes.SetLong("capturedAtMs", sapi.World.ElapsedMilliseconds);
+        itemStack.Attributes.SetString("displayitem", displayItem);
+        itemStack.Attributes.SetLong("sourceEntityId", entityAgent.EntityId);
+        itemStack.Attributes.SetString("capturedBy", player.PlayerUID);
+        itemStack.Attributes.SetFloat("creatureSize", entity.Properties.Client?.Size ?? 0f);
+        itemStack.Attributes.SetFloat("holderSize", player.Entity.Properties.Client?.Size ?? 0f);
+        offhand.Itemstack = itemStack;
         try
         {
-            agent.Die(EnumDespawnReason.PickedUp);
+            entityAgent.Die(EnumDespawnReason.PickedUp);
         }
-        catch (Exception error)
+        catch (Exception ex)
         {
             offhand.Itemstack = null;
             offhand.MarkDirty();
-            sapi.Logger.Error("[rfmechanics] Animal carry capture rollback for {0}: {1}", creatureCode, error);
+            sapi.Logger.Error("[rfmechanics] Animal carry capture rollback for {0}: {1}", text, ex);
             return TextCommandResult.Success("The creature could not be carried; it was left in place.");
         }
-
-        offhand.MarkDirty();
+        MarkHandSlotDirty(player, offhand);
         return TextCommandResult.Success("Creature carried in offhand.");
     }
 
     private TextCommandResult Release(IPlayer player, ItemSlot carrySlot, RFMechanicsConfig config)
     {
-        ItemStack stack = carrySlot.Itemstack!;
-        if (!TryReadSnapshot(stack, out string className, out string creatureCode, out byte[] bytes, out string captureIdentity))
+        ItemStack itemstack = carrySlot.Itemstack;
+        if (!TryReadSnapshot(itemstack, out string className, out string creatureCode, out byte[] bytes, out string captureIdentity))
+        {
             return TextCommandResult.Success("This carried animal is damaged and was not consumed.");
+        }
         if (releasedCaptureIdentities.Contains(captureIdentity))
+        {
             return TextCommandResult.Success("This carried animal has already been released.");
-
-        long millisecondsSinceCapture = sapi!.World.ElapsedMilliseconds - stack.Attributes.GetLong(CapturedAtMillisecondsKey);
-        if (HalfGiantAnimalCarryRules.IsWithinReleaseGuard(millisecondsSinceCapture, config.HalfGiantAnimalCarryReleaseGuardMilliseconds))
+        }
+        if (HalfGiantAnimalCarryRules.IsWithinReleaseGuard(sapi.World.ElapsedMilliseconds - itemstack.Attributes.GetLong("capturedAtMs", 0L), config.HalfGiantAnimalCarryReleaseGuardMilliseconds))
+        {
             return TextCommandResult.Success("The animal just settled in; wait a moment before releasing it.");
-
-        BlockSelection? selection = player.CurrentBlockSelection;
-        if (selection == null || selection.Position.dimension != player.Entity.Pos.Dimension || !CanReachBlock(player.Entity, selection, config.HalfGiantAnimalCarryReach))
+        }
+        BlockSelection currentBlockSelection = player.CurrentBlockSelection;
+        if (currentBlockSelection == null || currentBlockSelection.Position.dimension != player.Entity.Pos.Dimension || !CanReachBlock(player.Entity, currentBlockSelection, config.HalfGiantAnimalCarryReach))
+        {
             return TextCommandResult.Success("Look at a nearby clear place to release the animal.");
-        if (!sapi!.World.Claims.TryAccess(player, selection.Position, EnumBlockAccessFlags.BuildOrBreak))
+        }
+        if (!sapi.World.Claims.TryAccess(player, currentBlockSelection.Position, EnumBlockAccessFlags.BuildOrBreak))
+        {
             return TextCommandResult.Success("You do not have permission to release an animal there.");
-        if (!TryDeserialize(className, creatureCode, bytes, out Entity? entity) || entity is not EntityAgent)
+        }
+        if (!TryDeserialize(className, creatureCode, bytes, out Entity entity) || !(entity is EntityAgent))
+        {
             return TextCommandResult.Success("This carried animal cannot be restored and was not consumed.");
-        // entity.Properties stays null until SpawnEntity initializes it, as on a chunk load.
-        EntityProperties? entityType = sapi!.World.GetEntityType(entity.Code);
+        }
+        EntityProperties entityType = sapi.World.GetEntityType(entity.Code);
         if (entityType == null)
+        {
             return TextCommandResult.Success("This carried animal cannot be restored and was not consumed.");
-
-        Vec3d position = ReleasePosition(selection);
-        entity.Pos.SetPosWithDimension(position);
-        entity.Pos.Yaw = player.Entity.Pos.Yaw + GameMath.PI;
-        entity.Pos.Motion.Set(0, 0, 0);
+        }
+        Vec3d vec3d = ReleasePosition(currentBlockSelection);
+        entity.Pos.SetPosWithDimension(vec3d);
+        entity.Pos.Yaw = player.Entity.Pos.Yaw + (float)Math.PI;
+        entity.Pos.Motion.Set(0.0, 0.0, 0.0);
         entity.PositionBeforeFalling.Set(entity.Pos.X, entity.Pos.Y, entity.Pos.Z);
         entity.Attributes.SetString("origin", "playerplaced");
-        entity.WatchedAttributes.SetBool("noSpawnAnim", true);
-
-        Cuboidf collisionBox = entityType.SpawnCollisionBox.OmniNotDownGrowBy(0.1f);
-        bool collisionFree = !sapi.World.CollisionTester.IsColliding(sapi.World.BlockAccessor, collisionBox, position, false);
-        if (!HalfGiantAnimalCarryRules.CanRelease(true, collisionFree, true, true, false))
+        entity.WatchedAttributes.SetBool("noSpawnAnim", value: true);
+        Cuboidf entityBoxRel = entityType.SpawnCollisionBox.OmniNotDownGrowBy(0.1f);
+        bool collisionFree = !sapi.World.CollisionTester.IsColliding(sapi.World.BlockAccessor, entityBoxRel, vec3d, alsoCheckTouch: false);
+        if (!HalfGiantAnimalCarryRules.CanRelease(snapshotIsValid: true, collisionFree, hasClaimAccess: true, isHalfGiant: true, wasReleased: false))
+        {
             return TextCommandResult.Success("There is not enough clear space; the carried animal remains safe in your hand.");
-
+        }
         try
         {
             sapi.World.SpawnEntity(entity);
         }
-        catch (Exception error)
+        catch (Exception ex)
         {
-            sapi.Logger.Error("[rfmechanics] Animal carry release preserved {0}: {1}", creatureCode, error);
+            sapi.Logger.Error("[rfmechanics] Animal carry release preserved {0}: {1}", creatureCode, ex);
             return TextCommandResult.Success("The animal could not be released and remains in your hand.");
         }
-
         releasedCaptureIdentities.Add(captureIdentity);
-        if (HalfGiantAnimalCarryRules.ShouldConsumeCapture(true))
+        if (HalfGiantAnimalCarryRules.ShouldConsumeCapture(spawned: true))
         {
             carrySlot.TakeOut(1);
-            carrySlot.MarkDirty();
+            MarkHandSlotDirty(player, carrySlot);
         }
         return TextCommandResult.Success("Animal released.");
     }
@@ -372,6 +424,12 @@ public sealed class HalfGiantAnimalCarryModSystem : ModSystem
         Tell(flight.Thrower, "The thrown creature landed in a claim where you cannot build, and it was removed.");
     }
 
+    private static void MarkHandSlotDirty(IPlayer player, ItemSlot slot)
+    {
+        slot.MarkDirty();
+        player.InventoryManager.BroadcastHotbarSlot();
+    }
+
     private static void Tell(IServerPlayer player, string message)
     {
         if (player.ConnectionState == EnumClientState.Playing)
@@ -524,42 +582,69 @@ public sealed class HalfGiantAnimalCarryModSystem : ModSystem
     // This fallback only runs then, so it never overrides a direct hit; eligibility/reach are re-checked downstream unchanged.
     private Entity? FindNearbyCarryTarget(EntityPlayer player, RFMechanicsConfig config)
     {
-        double coneRadians = config.HalfGiantAnimalCarryConeDegrees * GameMath.DEG2RAD_DOUBLE;
-        double maximumReach = Math.Max(config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryTagExemptReach);
-        if (!double.IsFinite(coneRadians) || coneRadians <= 0 || !double.IsFinite(maximumReach) || maximumReach <= 0) return null;
-
-        var eye = new Vec3d(player.Pos.X, player.Pos.InternalY + player.LocalEyePos.Y, player.Pos.Z);
-        Vec3f look = player.Pos.GetViewVector();
-        Entity[] nearby = sapi!.World.GetEntitiesAround(player.Pos.XYZ, (float)maximumReach, (float)maximumReach,
-            candidate => candidate.Alive && candidate.Pos.Dimension == player.Pos.Dimension && candidate is EntityAgent && candidate is not EntityPlayer);
-
-        var candidates = new List<HalfGiantCarryCandidate>(nearby.Length);
-        foreach (Entity candidate in nearby)
+        double num = config.HalfGiantAnimalCarryConeDegrees * (Math.PI / 180.0);
+        double num2 = Math.Max(config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryTagExemptReach);
+        if (!double.IsFinite(num) || num <= 0.0 || !double.IsFinite(num2) || num2 <= 0.0)
         {
-            bool hasAnimalTag = animalTagAvailable && animalTag.IsFullyContainedIn(candidate.Tags);
-            HalfGiantCarryAdmission admission = HalfGiantAnimalCarryRules.Admit(hasAnimalTag, candidate.Code.Path, config.HalfGiantAnimalCarryTagExemptCodePathPrefixes);
-            if (admission == HalfGiantCarryAdmission.Refused) continue;
-            double reach = HalfGiantAnimalCarryRules.CaptureReach(admission, config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryTagExemptReach);
-
-            var box = new Cuboidd().SetAndTranslate(candidate.SelectionBox, candidate.Pos.X, candidate.Pos.InternalY, candidate.Pos.Z);
-            double distance = box.ShortestDistanceFrom(eye.X, eye.Y, eye.Z);
-            if (distance > reach) continue;
-
-            double dx = candidate.Pos.X - eye.X, dy = candidate.Pos.InternalY - eye.Y, dz = candidate.Pos.Z - eye.Z;
-            double directionLength = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (!(directionLength > 0)) continue;
-            double dot = (look.X * dx + look.Y * dy + look.Z * dz) / directionLength;
-            double angle = Math.Acos(Math.Max(-1.0, Math.Min(1.0, dot)));
-            candidates.Add(new HalfGiantCarryCandidate(candidate.EntityId, angle, distance));
+            return null;
         }
-
-        long? bestId = HalfGiantAnimalCarryRules.SelectNearestInCone(candidates, coneRadians);
-        if (bestId == null) return null;
-        foreach (Entity candidate in nearby)
+        Vec3d vec3d = new Vec3d(player.Pos.X, player.Pos.InternalY + player.LocalEyePos.Y, player.Pos.Z);
+        Vec3f viewVector = player.Pos.GetViewVector();
+        Entity[] entitiesAround = sapi.World.GetEntitiesAround(player.Pos.XYZ, (float)num2, (float)num2, (Entity candidate) => candidate.Alive && candidate.Pos.Dimension == player.Pos.Dimension && candidate is EntityAgent && !(candidate is EntityPlayer));
+        List<HalfGiantCarryCandidate> list = new List<HalfGiantCarryCandidate>(entitiesAround.Length);
+        Entity[] array = entitiesAround;
+        foreach (Entity entity in array)
         {
-            if (candidate.EntityId == bestId.Value) return candidate;
+            HalfGiantCarryAdmission halfGiantCarryAdmission = HalfGiantAnimalCarryRules.Admit(animalTagAvailable && animalTag.IsFullyContainedIn(in entity.Tags), entity.Code.Path, config.HalfGiantAnimalCarryTagExemptCodePathPrefixes);
+            if (halfGiantCarryAdmission == HalfGiantCarryAdmission.Refused)
+            {
+                continue;
+            }
+            double num4 = HalfGiantAnimalCarryRules.CaptureReach(halfGiantCarryAdmission, config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryTagExemptReach);
+            Cuboidd cuboidd = new Cuboidd().SetAndTranslate(entity.SelectionBox, entity.Pos.X, entity.Pos.InternalY, entity.Pos.Z);
+            double num5 = cuboidd.ShortestDistanceFrom(vec3d.X, vec3d.Y, vec3d.Z);
+            if (!(num5 > num4))
+            {
+                double num6 = entity.Pos.X - vec3d.X;
+                double num7 = entity.Pos.InternalY - vec3d.Y;
+                double num8 = entity.Pos.Z - vec3d.Z;
+                double num9 = Math.Sqrt(num6 * num6 + num7 * num7 + num8 * num8);
+                if (num9 > 0.0)
+                {
+                    double val = ((double)viewVector.X * num6 + (double)viewVector.Y * num7 + (double)viewVector.Z * num8) / num9;
+                    double angleRadians = Math.Acos(Math.Max(-1.0, Math.Min(1.0, val)));
+                    Vec3d to = new Vec3d((cuboidd.MinX + cuboidd.MaxX) / 2.0, (cuboidd.MinY + cuboidd.MaxY) / 2.0, (cuboidd.MinZ + cuboidd.MaxZ) / 2.0);
+                    bool hasLineOfSight = HasCollisionLineOfSight(vec3d, to);
+                    list.Add(new HalfGiantCarryCandidate(entity.EntityId, angleRadians, num5, hasLineOfSight));
+                }
+            }
+        }
+        long? num10 = HalfGiantAnimalCarryRules.SelectNearestInCone(list, num);
+        if (!num10.HasValue)
+        {
+            return null;
+        }
+        array = entitiesAround;
+        foreach (Entity entity2 in array)
+        {
+            if (entity2.EntityId == num10.Value)
+            {
+                return entity2;
+            }
         }
         return null;
+    }
+
+    private bool HasCollisionLineOfSight(Vec3d from, Vec3d to)
+    {
+        BlockSelection blockSelection = null;
+        EntitySelection entitySelection = null;
+        sapi.World.RayTraceForSelection(from, to, ref blockSelection, ref entitySelection, (BlockPos pos, Block block) =>
+        {
+            Cuboidf[] collisionBoxes = block.GetCollisionBoxes(sapi.World.BlockAccessor, pos);
+            return collisionBoxes != null && collisionBoxes.Length > 0;
+        }, (Entity _) => false);
+        return blockSelection == null;
     }
 
     // Line of sight comes from the server's own per-tick look trace (CurrentEntity/BlockSelection), which excludes the player.
@@ -587,5 +672,14 @@ public sealed class HalfGiantAnimalCarryModSystem : ModSystem
         {
             Y = selection.Position.InternalY + (selection.DidOffset ? 0 : selection.Face.Normali.Y)
         };
+    }
+
+    public override void Dispose()
+    {
+        if (sapi != null)
+        {
+            sapi.Event.PlayerDisconnect -= ForgetRockPull;
+        }
+        base.Dispose();
     }
 }

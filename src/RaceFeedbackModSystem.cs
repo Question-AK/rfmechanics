@@ -25,10 +25,14 @@ public sealed class RaceFeedbackModSystem : ModSystem
     private IServerNetworkChannel? server;
     private RaceFeedbackHud? hud;
     private long clientTick, serverTick, localEntity, lastShow = -100000;
+
+    private long lastHalflingShow = -100000L;
     private PlayerRace localRace;
     private int lastPriority, smellRevision = -1;
     private string lastGroup = "";
     private bool? clamber, watch, stonebrace;
+
+    private bool? bog;
     private bool discovered, concentrated;
     private readonly Dictionary<string, long> shown = new();
     private readonly Dictionary<string, State> states = new();
@@ -87,12 +91,40 @@ public sealed class RaceFeedbackModSystem : ModSystem
         watch = active; discovered = false;
         Show(active ? "watch-on" : "watch-off");
     }
-    internal void Stonebrace(bool active)
+
+    internal void Stonebrace(bool active, bool refused, int band)
     {
         EnsureClientIdentity();
-        if (stonebrace == active || stonebrace == null && !active) { stonebrace = active; return; }
+        if (refused)
+        {
+            stonebrace = false;
+            Show("stonebrace-sunlit");
+            return;
+        }
+        if (stonebrace == active || (!stonebrace.HasValue && !active))
+        {
+            stonebrace = active;
+            return;
+        }
         stonebrace = active;
-        Show(active ? "stonebrace-on" : "stonebrace-off");
+        Show((!active) ? "stonebrace-off" : (band switch
+        {
+            2 => "stonebrace-on-deep", 
+            1 => "stonebrace-on-shallow", 
+            _ => "stonebrace-on", 
+        }));
+    }
+
+    internal void Bog(bool active)
+    {
+        EnsureClientIdentity();
+        if (bog == active || (!bog.HasValue && !active))
+        {
+            bog = active;
+            return;
+        }
+        bog = active;
+        Show(active ? "bog-on" : "bog-off");
     }
     internal void Discovered()
     {
@@ -118,9 +150,17 @@ public sealed class RaceFeedbackModSystem : ModSystem
     }
     private void ClearClient()
     {
-        hud?.Dispose(); hud = null; shown.Clear(); lastShow = -100000; lastPriority = 0; lastGroup = "";
-        clamber = watch = stonebrace = null; discovered = concentrated = false; smellRevision = -1;
-        localEntity = 0; localRace = PlayerRace.None;
+        hud?.Dispose();
+        hud = null;
+        shown.Clear();
+        lastShow = (lastHalflingShow = -100000L);
+        lastPriority = 0;
+        lastGroup = "";
+        clamber = (watch = (stonebrace = (bog = null)));
+        discovered = (concentrated = false);
+        smellRevision = -1;
+        localEntity = 0L;
+        localRace = PlayerRace.None;
     }
     private void ClientTick(float dt)
     {
@@ -133,43 +173,142 @@ public sealed class RaceFeedbackModSystem : ModSystem
     }
     private bool Show(string key)
     {
-        if (capi == null || RFMechanicsModSystem.Config?.EnableRacialFeedback != true) return false;
-        EnsureClientIdentity();
-        var self = capi.World.Player?.Entity;
-        if (self?.Alive != true || localRace == PlayerRace.None) return false;
-        var spec = Spec(key);
-        if (spec.Race != localRace) return false;
-        long now = capi.World.ElapsedMilliseconds;
-        // Direct stance changes replace their own previous line immediately, preventing stale
-        // "on" text after "off". Passive cues never interrupt a line. No historical queue.
-        bool transition = spec.Priority == 3;
-        if (!transition && shown.TryGetValue(key, out long at) && now - at < spec.Cooldown * 1000) return false;
-        if (now - lastShow < 3600 && !(transition || spec.Priority > lastPriority)) return false;
-        // A reply with the same transition is redundant.
-        if (transition && lastGroup == key && now - lastShow < 1000) return false;
-        string langKey = key.StartsWith("clamber-") ? "rfmechanics:" + key
-            : key.StartsWith("stonebrace-") ? "rfmechanics:dwarf-" + key
-            : "rfmechanics:feedback-" + key;
-        hud ??= new RaceFeedbackHud(capi);
-        hud.Show(Lang.Get(langKey), self.EntityId, localRace);
-        lastShow = now; lastPriority = spec.Priority; lastGroup = key; shown[key] = now;
-        return true;
+        if (capi != null)
+        {
+            RFMechanicsConfig? config = RFMechanicsModSystem.Config;
+            if (config != null && config.EnableRacialFeedback)
+            {
+                EnsureClientIdentity();
+                EntityPlayer entityPlayer = capi.World.Player?.Entity;
+                if (entityPlayer == null || !entityPlayer.Alive || localRace == PlayerRace.None)
+                {
+                    return false;
+                }
+                (PlayerRace, int, int) tuple = Spec(key);
+                if (tuple.Item1 != localRace)
+                {
+                    return false;
+                }
+                long elapsedMilliseconds = capi.World.ElapsedMilliseconds;
+                bool flag = tuple.Item2 == 3;
+                if (!flag && shown.TryGetValue(key, out var value) && elapsedMilliseconds - value < tuple.Item3 * 1000)
+                {
+                    return false;
+                }
+                if (RaceFeedbackRules.HeldByShownLine(elapsedMilliseconds - lastShow, tuple.Item2, lastPriority, flag, RaceFeedbackRules.IsKeyReply(key)))
+                {
+                    return false;
+                }
+                bool flag2 = key.StartsWith("halfling-");
+                if (flag2 && elapsedMilliseconds - lastHalflingShow < 60000)
+                {
+                    return false;
+                }
+                if (flag && lastGroup == key && elapsedMilliseconds - lastShow < 1000)
+                {
+                    return false;
+                }
+                string key2;
+                if (key.StartsWith("clamber-"))
+                {
+                    key2 = "rfmechanics:" + key;
+                }
+                else
+                {
+                    key2 = (key.StartsWith("stonebrace-") ? ("rfmechanics:dwarf-" + key) : ("rfmechanics:feedback-" + key));
+                }
+                if (hud == null)
+                {
+                    hud = new RaceFeedbackHud(capi);
+                }
+                hud.Show(Lang.Get(key2), entityPlayer.EntityId, localRace);
+                lastShow = elapsedMilliseconds;
+                lastPriority = tuple.Item2;
+                lastGroup = key;
+                shown[key] = elapsedMilliseconds;
+                if (flag2)
+                {
+                    lastHalflingShow = elapsedMilliseconds;
+                }
+                return true;
+            }
+        }
+        return false;
     }
-    private static (PlayerRace Race, int Priority, int Cooldown) Spec(string key) => key switch {
-        "clamber-on" or "clamber-off" => (PlayerRace.Goblin, 3, 0),
-        "rot-spit" or "spit-repaired" or "spit-last" or "spit-empty" or "spit-invalid" or "spit-full" => (PlayerRace.Goblin, 2, 5),
-        "miasma-on" or "miasma-off" or "tunnel" => (PlayerRace.Goblin, 1, 120),
-        "watch-on" or "watch-off" => (PlayerRace.Elf, 3, 0),
-        "watch-discovered" => (PlayerRace.Elf, 1, 0),
-        "woodland" => (PlayerRace.Elf, 1, 120),
-        "depth-1" or "depth-2" or "depth-3" => (PlayerRace.Dwarf, 1, 120),
-        "stonebrace-on" or "stonebrace-off" => (PlayerRace.Dwarf, 3, 0),
-        "smell-on" or "smell-off" => (PlayerRace.Orc, 3, 0),
-        "smell-focused" => (PlayerRace.Orc, 1, 0),
-        "blood" => (PlayerRace.Orc, 2, 15),
-        "burn" or "frenzy-on" or "frenzy-off" => (PlayerRace.Orc, 1, 60),
-        _ => (PlayerRace.None, 0, 0)
-    };
+    private static (PlayerRace Race, int Priority, int Cooldown) Spec(string key)
+    {
+        switch (key)
+        {
+        case "clamber-on":
+        case "clamber-off":
+            return (Race: PlayerRace.Goblin, Priority: 3, Cooldown: 0);
+        case "spit-empty":
+        case "spit-coated":
+        case "rot-spit":
+        case "spit-repaired":
+        case "spit-last":
+        case "spit-full":
+        case "spit-invalid":
+            return (Race: PlayerRace.Goblin, Priority: 2, Cooldown: 5);
+        case "spit-still-coated":
+            return (Race: PlayerRace.Goblin, Priority: 2, Cooldown: 5);
+        case "miasma-off":
+        case "miasma-on":
+        case "tunnel":
+            return (Race: PlayerRace.Goblin, Priority: 1, Cooldown: 120);
+        case "watch-on":
+        case "watch-off":
+            return (Race: PlayerRace.Elf, Priority: 3, Cooldown: 0);
+        case "watch-discovered":
+            return (Race: PlayerRace.Elf, Priority: 1, Cooldown: 0);
+        case "woodland":
+            return (Race: PlayerRace.Elf, Priority: 1, Cooldown: 120);
+        case "depth-1":
+        case "depth-2":
+        case "depth-3":
+            return (Race: PlayerRace.Dwarf, Priority: 1, Cooldown: 120);
+        case "stonebrace-on":
+        case "stonebrace-sunlit":
+        case "stonebrace-on-deep":
+        case "stonebrace-on-shallow":
+        case "stonebrace-off":
+            return (Race: PlayerRace.Dwarf, Priority: 3, Cooldown: 0);
+        case "smell-on":
+        case "smell-off":
+            return (Race: PlayerRace.Orc, Priority: 3, Cooldown: 0);
+        case "smell-focused":
+            return (Race: PlayerRace.Orc, Priority: 1, Cooldown: 0);
+        case "blood":
+            return (Race: PlayerRace.Orc, Priority: 2, Cooldown: 15);
+        case "rend-stale":
+        case "rend-empty":
+        case "rend-again":
+        case "rend-toobig":
+            return (Race: PlayerRace.Orc, Priority: 2, Cooldown: 3);
+        case "gnome-walls-far":
+            return (Race: PlayerRace.Gnome, Priority: 2, Cooldown: 3);
+        case "frenzy-off":
+        case "frenzy-on":
+        case "burn":
+            return (Race: PlayerRace.Orc, Priority: 1, Cooldown: 60);
+        case "bog-on":
+        case "bog-off":
+            return (Race: PlayerRace.Frog, Priority: 3, Cooldown: 0);
+        case "leap-thirsty":
+            return (Race: PlayerRace.Frog, Priority: 2, Cooldown: 5);
+        case "halfling-fed":
+        case "halfling-wellfed":
+        case "halfling-hungry":
+            return (Race: PlayerRace.Halfling, Priority: 1, Cooldown: 60);
+        case "halfling-loud-feet":
+        case "halfling-quiet-feet":
+            return (Race: PlayerRace.Halfling, Priority: 1, Cooldown: 60);
+        case "halfling-hearth":
+            return (Race: PlayerRace.Halfling, Priority: 1, Cooldown: 300);
+        default:
+            return (Race: PlayerRace.None, Priority: 0, Cooldown: 0);
+        }
+    }
 
     private void Remove(IServerPlayer player) => states.Remove(player.PlayerUID);
     private void Death(IServerPlayer player, DamageSource _) => Remove(player);
@@ -228,15 +367,30 @@ public sealed class RaceFeedbackModSystem : ModSystem
     }
     private void Mined(IServerPlayer player, int oldId, BlockSelection selection)
     {
-        if (sapi == null || RFMechanicsModSystem.Config?.EnableMiningCurve != true) return;
-        var s = GetState(player);
-        if (s == null || s.Race != PlayerRace.Dwarf) return;
-        var material = sapi.World.GetBlock(oldId).BlockMaterial;
-        if (material != EnumBlockMaterial.Ore && material != EnumBlockMaterial.Stone) return;
-        int band = OrcMetabolismFeedbackRules.DepthBand(selection.Position.Y, sapi.World.SeaLevel);
-        if (band <= s.Depth) return;
-        s.Depth = band; // Highest reached this life/session; no boundary oscillation messages.
-        Send(player.Entity, "depth-" + band);
+        if (sapi == null)
+        {
+            return;
+        }
+        RFMechanicsConfig? config = RFMechanicsModSystem.Config;
+        if (config == null || !config.EnableMiningCurve)
+        {
+            return;
+        }
+        State state = GetState(player);
+        if (state == null || state.Race != PlayerRace.Dwarf)
+        {
+            return;
+        }
+        EnumBlockMaterial blockMaterial = sapi.World.GetBlock(oldId).BlockMaterial;
+        if (blockMaterial == EnumBlockMaterial.Ore || blockMaterial == EnumBlockMaterial.Stone)
+        {
+            int num = OrcMetabolismFeedbackRules.DepthBand(RFMechanicsModSystem.ComputeDepthFrac(sapi.World.BlockAccessor, selection.Position));
+            if (num > state.Depth)
+            {
+                state.Depth = num;
+                Send(player.Entity, "depth-" + num);
+            }
+        }
     }
     public override void Dispose()
     {

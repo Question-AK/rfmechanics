@@ -19,6 +19,11 @@ namespace rfmechanics
             return entity.Properties.Attributes?["creatureDiet"]?.Exists ?? false;
         }
 
+        internal static void ClearCategoryCache()
+        {
+            categoryCache.Clear();
+        }
+
         // Keyed by entity type code (includes variant, e.g. bear-adult-panda vs.
         // bear-adult-brown are separate AssetLocations under one bear-adult.json) --
         // Properties/Attributes/Tags are shared across every entity of the same type, so this

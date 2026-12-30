@@ -23,7 +23,15 @@ namespace rfmechanics
         private const string ActiveKey = "rf-orc-band-active";
         private const string StatSource = "rf-orc-band";
 
+        private const string RendSeenKey = "rf-orc-band-rend-seen";
+
+        public const string OnlineMsKey = "rf-orc-bulky-online-ms";
+
+        public const string RendAtKey = "rf-orc-rend-at";
+
         private float accum;
+
+        private long lastGrowlMs;
 
         /// <summary>The entitySize value StepSizeTowardTarget itself last wrote (NaN if not yet
         /// active this load) -- SelfHealEntitySize compares the live attribute against this, not
@@ -37,85 +45,171 @@ namespace rfmechanics
         /// quantized to EntitySizeWriteThreshold.</summary>
         private float pendingSize = float.NaN;
 
+        private float targetSize = 1f;
+
+        private bool lastBiggest;
+
+        public float TargetSize => targetSize;
+
         public BandBehavior(Entity entity) : base(entity) { }
 
         public override void Initialize(EntityProperties properties, JsonObject attributes)
         {
             base.Initialize(properties, attributes);
-
-            // One-time migration: clears bluntDamageFactor/crushingDamageFactor stamped by old
-            // code (no longer applied) onto existing characters; Initialize() runs once per load/spawn.
-            entity.Stats.Remove("bluntDamageFactor", StatSource);
-            entity.Stats.Remove("crushingDamageFactor", StatSource);
+            entity.Stats.Remove("bluntDamageFactor", "rf-orc-band");
+            entity.Stats.Remove("crushingDamageFactor", "rf-orc-band");
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config != null)
+            {
+                SetBandTarget(CurrentBand, config);
+            }
+            if (entity.World.Side == EnumAppSide.Server)
+            {
+                entity.Attributes.RemoveAttribute("rf-orc-thew");
+                entity.Attributes.RemoveAttribute("rf-orc-thew-initialized");
+                entity.Attributes.RemoveAttribute("rf-orc-burn-debt");
+                entity.Attributes.RemoveAttribute("rf-orc-frenzy-debt");
+                entity.Attributes.RemoveAttribute("rf-orc-last-food-category");
+                entity.WatchedAttributes.RemoveAttribute("rf-orc-loss-rate");
+            }
         }
 
         public override string PropertyName() => "rfband";
 
+        private void MirrorBand()
+        {
+            int num = entity.Attributes.GetInt("rf-orc-band");
+            if (entity.WatchedAttributes.GetInt("rf-orc-band", -1) != num)
+            {
+                entity.WatchedAttributes.SetInt("rf-orc-band", num);
+            }
+        }
+
         public Band CurrentBand
         {
-            get => (Band)entity.Attributes.GetInt(BandAttributeKey, (int)Band.Lean);
-            private set => entity.Attributes.SetInt(BandAttributeKey, (int)value);
+            get
+            {
+                return (Band)entity.Attributes.GetInt("rf-orc-band");
+            }
+            private set
+            {
+                entity.Attributes.SetInt("rf-orc-band", (int)value);
+                MirrorBand();
+            }
         }
 
         public override void OnGameTick(float deltaTime)
         {
-            if (entity.World.Side != EnumAppSide.Server) return;
-
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null || !cfg.EnableBands) return;
-
-            bool isOrc = IsOrc();
-
-            // Size tracks Thew continuously every tick, independent of the slower band-hysteresis
-            // cadence below -- it has nothing to do with band crossings anymore.
-            if (isOrc) StepSizeTowardTarget(cfg, deltaTime);
-
-            accum += deltaTime;
-            if (accum < (float)cfg.BandTickInterval) return;
-            accum = 0f;
-
-            bool active = entity.Attributes.GetBool(ActiveKey);
-
-            if (isOrc && !active)
+            if (entity.World.Side != EnumAppSide.Server)
             {
-                // Classifies from current Thew rather than defaulting to Lean, so a returning
-                // orc (post race-swap) resumes at the band their Thew actually puts them in.
-                var thewBhv = entity.GetBehavior<ThewBehavior>();
-                float thew = thewBhv?.Thew ?? 0f;
-                Band initial = ClassifyFresh(thew, cfg);
-
-                CurrentBand = initial;
-                entity.Attributes.SetBool(ActiveKey, true);
-                ApplyBandStats(initial, cfg);
                 return;
             }
-
-            if (!isOrc)
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null || !config.EnableBands)
             {
-                if (active)
+                return;
+            }
+            bool flag = IsOrc();
+            if (flag)
+            {
+                bool flag2 = IsBiggest(config);
+                if (flag2 != lastBiggest)
+                {
+                    lastBiggest = flag2;
+                    if (entity.Attributes.GetBool("rf-orc-band-active"))
+                    {
+                        ApplyBandStats(CurrentBand, config);
+                    }
+                }
+                SetBandTarget(CurrentBand, config);
+                StepSizeTowardTarget(config, deltaTime);
+            }
+            accum += deltaTime;
+            if (accum < (float)config.BandTickInterval)
+            {
+                return;
+            }
+            long elapsedMs = (long)(accum * 1000f);
+            accum = 0f;
+            bool flag3 = entity.Attributes.GetBool("rf-orc-band-active");
+            if (!flag)
+            {
+                if (flag3)
                 {
                     ClearBandStats();
-                    entity.Attributes.SetBool(ActiveKey, false);
-                    // entitySize is left alone here: PlayerModelLib already resets it to 1.0 on
-                    // this same race swap, and reasserting it would fight that reset. Drop our own
-                    // tracking so a later swap back doesn't self-heal against a stale expectation.
+                    entity.Attributes.SetBool("rf-orc-band-active", value: false);
+                    entity.WatchedAttributes.RemoveAttribute("rf-orc-band");
                     lastKnownSize = float.NaN;
                     pendingSize = float.NaN;
                 }
                 return;
             }
-
-            var thewBhv2 = entity.GetBehavior<ThewBehavior>();
-            if (thewBhv2 == null) return;
-
-            Band target = EvaluateBand(thewBhv2.Thew, CurrentBand, cfg);
-            if (target != CurrentBand)
+            EntityBehaviorHunger behavior = entity.GetBehavior<EntityBehaviorHunger>();
+            if (behavior == null)
             {
-                CurrentBand = target;
-                ApplyBandStats(target, cfg);
+                return;
             }
+            float proteinFrac = ((behavior.MaxSaturation > 0f) ? (behavior.ProteinLevel / behavior.MaxSaturation) : 0f);
+            OrcBandInput orcBandInput = (config.EnableOrcRendBands ? BuildRendInput(config, proteinFrac, elapsedMs) : null);
+            if (!flag3)
+            {
+                Band b = (CurrentBand = ((orcBandInput != null) ? ((Band)OrcBandRules.OnLoad(orcBandInput, (int)CurrentBand)) : ClassifyFresh(proteinFrac, config)));
+                entity.Attributes.SetBool("rf-orc-band-active", value: true);
+                ApplyBandStats(b, config);
+                SetBandTarget(b, config);
+                return;
+            }
+            Band band2 = ((orcBandInput != null) ? ((Band)OrcBandRules.Resolve(orcBandInput, (int)CurrentBand)) : EvaluateBand(proteinFrac, CurrentBand, config));
+            if (band2 != CurrentBand)
+            {
+                CurrentBand = band2;
+                ApplyBandStats(band2, config);
+                SetBandTarget(band2, config);
+            }
+            else
+            {
+                MirrorBand();
+            }
+            if (orcBandInput != null)
+            {
+                GrowlIfDue(config, orcBandInput);
+            }
+            SelfHealEntitySize(config);
+        }
 
-            SelfHealEntitySize(cfg);
+        private OrcBandInput BuildRendInput(RFMechanicsConfig cfg, float proteinFrac, long elapsedMs)
+        {
+            long rendAt = entity.WatchedAttributes.GetLong("rf-orc-rend-at", 0L);
+            long num = entity.Attributes.GetLong("rf-orc-band-rend-seen", 0L);
+            long num2 = OrcBandRules.AdvanceOnline(entity.WatchedAttributes.GetLong("rf-orc-bulky-online-ms", 0L), rendAt, num, elapsedMs, out var newSeen);
+            if (newSeen != num)
+            {
+                entity.Attributes.SetLong("rf-orc-band-rend-seen", newSeen);
+            }
+            entity.WatchedAttributes.SetLong("rf-orc-bulky-online-ms", num2);
+            return new OrcBandInput
+            {
+                Protein = proteinFrac,
+                UpLeanToStandard = cfg.BandUpThresholds.LeanToStandard,
+                UpStandardToBulky = cfg.BandUpThresholds.StandardToBulky,
+                DownLeanToStandard = cfg.BandDownThresholds.LeanToStandard,
+                DownStandardToBulky = cfg.BandDownThresholds.StandardToBulky,
+                RendAt = rendAt,
+                OnlineMs = num2,
+                FadeMs = OrcBandRules.FadeMs(cfg.OrcBulkyFadeOnlineHours)
+            };
+        }
+
+        private void GrowlIfDue(RFMechanicsConfig cfg, OrcBandInput rend)
+        {
+            long nowMs = OrcState.NowMs;
+            long warnMs = (long)(Math.Max(0.0, cfg.OrcBandDropWarnMinutes) * 60000.0);
+            long cooldownMs = (long)(Math.Max(0.0, cfg.OrcStomachGrowlCooldownSeconds) * 1000.0);
+            if (OrcBandRules.GrowlDue(rend, (int)CurrentBand, warnMs, cfg.OrcBandGrowlProteinMargin, nowMs, lastGrowlMs, cooldownMs))
+            {
+                lastGrowlMs = nowMs;
+                OrcBandGrowl.Play(entity, cfg);
+            }
         }
 
         /// <summary>Testing hook for /rfthew setband -- forces a band directly, bypassing
@@ -123,49 +217,106 @@ namespace rfmechanics
         /// has no direct size effect (see ComputeTargetSize).</summary>
         public void ForceBand(Band band)
         {
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null) return;
-
-            CurrentBand = band;
-            entity.Attributes.SetBool(ActiveKey, true);
-            ApplyBandStats(band, cfg);
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config != null)
+            {
+                if (config.EnableOrcRendBands && band == Band.Bulky && entity.WatchedAttributes.GetLong("rf-orc-bulky-online-ms", 0L) >= OrcBandRules.FadeMs(config.OrcBulkyFadeOnlineHours))
+                {
+                    entity.WatchedAttributes.SetLong("rf-orc-bulky-online-ms", 0L);
+                }
+                CurrentBand = band;
+                entity.Attributes.SetBool("rf-orc-band-active", value: true);
+                ApplyBandStats(band, config);
+                SetBandTarget(band, config);
+                SnapSize();
+            }
         }
 
-        private static Band ClassifyFresh(float thew, RFMechanicsConfig cfg)
+        private bool IsBiggest(RFMechanicsConfig cfg)
         {
-            if (thew >= (float)cfg.BandUpThresholds.StandardToBulky) return Band.Bulky;
-            if (thew >= (float)cfg.BandUpThresholds.LeanToStandard) return Band.Standard;
+            if (cfg.EnableOrcBiggest)
+            {
+                return entity.WatchedAttributes.GetBool("rf-orc-biggest");
+            }
+            return false;
+        }
+
+        private void SetBandTarget(Band b, RFMechanicsConfig cfg)
+        {
+            bool biggest = IsBiggest(cfg);
+            OrcBandTriple bandSizes = cfg.BandSizes;
+            targetSize = (float)OrcBiggestRules.TargetSize((int)b, biggest, bandSizes.Lean, bandSizes.Standard, bandSizes.Bulky, cfg.OrcBiggestSize);
+        }
+
+        public void SnapSize()
+        {
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config != null && entity.World.Side == EnumAppSide.Server && IsOrc())
+            {
+                SetBandTarget(CurrentBand, config);
+                pendingSize = targetSize;
+                WriteQuantizedSize(config);
+            }
+        }
+
+        private static Band ClassifyFresh(float proteinFrac, RFMechanicsConfig cfg)
+        {
+            if (proteinFrac >= (float)cfg.BandUpThresholds.StandardToBulky)
+            {
+                return Band.Bulky;
+            }
+            if (proteinFrac >= (float)cfg.BandUpThresholds.LeanToStandard)
+            {
+                return Band.Standard;
+            }
             return Band.Lean;
         }
 
         /// <summary>Loops the single-step check up to 2 times (bounded: only 3 bands) instead of
         /// checking one adjacent transition -- Frenzy can spend Thew fast enough to cross more
         /// than one band boundary within a single 6s tick.</summary>
-        private static Band EvaluateBand(float thew, Band current, RFMechanicsConfig cfg)
+        private static Band EvaluateBand(float proteinFrac, Band current, RFMechanicsConfig cfg)
         {
             for (int i = 0; i < 2; i++)
             {
-                Band next = EvaluateAdjacent(thew, current, cfg);
-                if (next == current) return current;
-                current = next;
+                Band band = EvaluateAdjacent(proteinFrac, current, cfg);
+                if (band == current)
+                {
+                    return current;
+                }
+                current = band;
             }
             return current;
         }
 
-        private static Band EvaluateAdjacent(float thew, Band current, RFMechanicsConfig cfg)
+        private static Band EvaluateAdjacent(float proteinFrac, Band current, RFMechanicsConfig cfg)
         {
             switch (current)
             {
-                case Band.Lean:
-                    return thew >= (float)cfg.BandUpThresholds.LeanToStandard ? Band.Standard : Band.Lean;
-                case Band.Standard:
-                    if (thew >= (float)cfg.BandUpThresholds.StandardToBulky) return Band.Bulky;
-                    if (thew < (float)cfg.BandDownThresholds.LeanToStandard) return Band.Lean;
-                    return Band.Standard;
-                case Band.Bulky:
-                    return thew < (float)cfg.BandDownThresholds.StandardToBulky ? Band.Standard : Band.Bulky;
-                default:
+            case Band.Lean:
+                if (!(proteinFrac >= (float)cfg.BandUpThresholds.LeanToStandard))
+                {
                     return Band.Lean;
+                }
+                return Band.Standard;
+            case Band.Standard:
+                if (proteinFrac >= (float)cfg.BandUpThresholds.StandardToBulky)
+                {
+                    return Band.Bulky;
+                }
+                if (proteinFrac < (float)cfg.BandDownThresholds.LeanToStandard)
+                {
+                    return Band.Lean;
+                }
+                return Band.Standard;
+            case Band.Bulky:
+                if (!(proteinFrac < (float)cfg.BandDownThresholds.StandardToBulky))
+                {
+                    return Band.Bulky;
+                }
+                return Band.Standard;
+            default:
+                return Band.Lean;
             }
         }
 
@@ -173,57 +324,31 @@ namespace rfmechanics
         /// conditionally added/removed, so a fresh Set() cleanly replaces the prior band's value.</summary>
         private void ApplyBandStats(Band b, RFMechanicsConfig cfg)
         {
-            entity.Stats.Set("hungerrate", StatSource, (float)Pick(cfg.HungerRateMult, b) - 1f);
-            entity.Stats.Set("walkspeed", StatSource, (float)Pick(cfg.WalkSpeedDelta, b));
-            entity.Stats.Set("animalSeekingRange", StatSource, (float)Pick(cfg.AnimalSeekingRangeDelta, b));
-            entity.Stats.Set("meleeWeaponsDamage", StatSource, b == Band.Bulky ? (float)cfg.BulkyMeleeDamageBonus : 0f);
-            entity.Stats.Set("armorWalkSpeedAffectedness", StatSource, b == Band.Bulky ? (float)cfg.BulkyArmorWalkSpeedAffectednessDelta : 0f);
-            entity.Stats.Set("maxhealthExtraPoints", StatSource, (float)Pick(cfg.MaxHpExtraPoints, b));
-            entity.Stats.Set("rangedWeaponsAcc", StatSource, (float)Pick(cfg.RangedAccDelta, b));
-            entity.Stats.Set("jumpHeightMul", StatSource, (float)Pick(cfg.JumpHeightMulDelta, b));
-
-            // Stats.Set alone doesn't retrigger EntityBehaviorHealth.UpdateMaxHealth(); must call
-            // it explicitly for the HP change to take effect immediately.
+            entity.Stats.Set("hungerrate", "rf-orc-band", (float)Pick(cfg.HungerRateMult, b) - 1f);
+            entity.Stats.Set("walkspeed", "rf-orc-band", (float)Pick(cfg.WalkSpeedDelta, b));
+            entity.Stats.Set("animalSeekingRange", "rf-orc-band", (float)Pick(cfg.AnimalSeekingRangeDelta, b));
+            entity.Stats.Set("meleeWeaponsDamage", "rf-orc-band", (b == Band.Bulky) ? ((float)cfg.BulkyMeleeDamageBonus) : 0f);
+            entity.Stats.Set("armorWalkSpeedAffectedness", "rf-orc-band", (b == Band.Bulky) ? ((float)cfg.BulkyArmorWalkSpeedAffectednessDelta) : 0f);
+            bool flag = b == Band.Bulky && IsBiggest(cfg);
+            entity.Stats.Set("maxhealthExtraPoints", "rf-orc-band", (float)Pick(cfg.MaxHpExtraPoints, b) + (flag ? ((float)cfg.OrcBiggestMaxHpExtraPoints) : 0f));
+            entity.Stats.Set("sprintSpeed", "rf-orc-band", flag ? ((float)cfg.OrcBiggestSprintSpeedDelta) : 0f);
+            entity.Stats.Set("rangedWeaponsAcc", "rf-orc-band", (float)Pick(cfg.RangedAccDelta, b));
+            entity.Stats.Set("jumpHeightMul", "rf-orc-band", (float)Pick(cfg.JumpHeightMulDelta, b));
             entity.GetBehavior<EntityBehaviorHealth>()?.UpdateMaxHealth();
         }
 
         private void ClearBandStats()
         {
-            entity.Stats.Remove("hungerrate", StatSource);
-            entity.Stats.Remove("walkspeed", StatSource);
-            entity.Stats.Remove("animalSeekingRange", StatSource);
-            entity.Stats.Remove("meleeWeaponsDamage", StatSource);
-            entity.Stats.Remove("armorWalkSpeedAffectedness", StatSource);
-            entity.Stats.Remove("maxhealthExtraPoints", StatSource);
-            entity.Stats.Remove("rangedWeaponsAcc", StatSource);
-            entity.Stats.Remove("jumpHeightMul", StatSource);
-
+            entity.Stats.Remove("hungerrate", "rf-orc-band");
+            entity.Stats.Remove("walkspeed", "rf-orc-band");
+            entity.Stats.Remove("animalSeekingRange", "rf-orc-band");
+            entity.Stats.Remove("meleeWeaponsDamage", "rf-orc-band");
+            entity.Stats.Remove("armorWalkSpeedAffectedness", "rf-orc-band");
+            entity.Stats.Remove("maxhealthExtraPoints", "rf-orc-band");
+            entity.Stats.Remove("sprintSpeed", "rf-orc-band");
+            entity.Stats.Remove("rangedWeaponsAcc", "rf-orc-band");
+            entity.Stats.Remove("jumpHeightMul", "rf-orc-band");
             entity.GetBehavior<EntityBehaviorHealth>()?.UpdateMaxHealth();
-        }
-
-        /// <summary>Piecewise-linear map from Thew to entitySize, anchored at BandUpThresholds'
-        /// own Lean/Standard boundary values (0.35/0.70) and BandSizes' three values, plus a fixed
-        /// Thew==1.0 anchor (Thew's own ceiling, not separately configurable). Below the
-        /// Lean-Standard anchor the same segment's slope keeps extending down toward Thew 0 --
-        /// no separate low-end anchor exists.</summary>
-        public static float ComputeTargetSize(float thew, RFMechanicsConfig cfg)
-        {
-            float leanThew = (float)cfg.BandUpThresholds.LeanToStandard;
-            float standardThew = (float)cfg.BandUpThresholds.StandardToBulky;
-            const float bulkyThew = 1f;
-
-            float leanSize = (float)cfg.BandSizes.Lean;
-            float standardSize = (float)cfg.BandSizes.Standard;
-            float bulkySize = (float)cfg.BandSizes.Bulky;
-
-            if (thew >= standardThew)
-            {
-                float t = (thew - standardThew) / (bulkyThew - standardThew);
-                return standardSize + (bulkySize - standardSize) * t;
-            }
-
-            float t2 = (thew - leanThew) / (standardThew - leanThew);
-            return leanSize + (standardSize - leanSize) * t2;
         }
 
         /// <summary>Moves entitySize toward its Thew-derived target, rate-capped by
@@ -234,23 +359,26 @@ namespace rfmechanics
         /// own per-tick movement, so that gate never engages.</summary>
         private void StepSizeTowardTarget(RFMechanicsConfig cfg, float deltaTime)
         {
-            float thew = entity.GetBehavior<ThewBehavior>()?.Thew ?? 0f;
-            float target = ComputeTargetSize(thew, cfg);
-            float written = entity.WatchedAttributes.GetFloat("entitySize", 1f);
-
-            if (float.IsNaN(pendingSize)) pendingSize = written;
-
-            float maxDelta = (float)cfg.SizeChangeRatePerSecond * deltaTime;
-            float diff = target - pendingSize;
-            pendingSize = Math.Abs(diff) <= maxDelta ? target : pendingSize + Math.Sign(diff) * maxDelta;
-
-            float q = (float)cfg.EntitySizeWriteThreshold;
-            float quantized = (float)(Math.Round(pendingSize / q) * q);
-            if (quantized != written)
+            if (float.IsNaN(pendingSize))
             {
-                entity.WatchedAttributes.SetFloat("entitySize", quantized);
-                RFMechanicsModSystem.TryUpdatePmlEntityProperties(entity, out _);
-                lastKnownSize = quantized;
+                pendingSize = entity.WatchedAttributes.GetFloat("entitySize", 1f);
+            }
+            float num = (float)cfg.SizeChangeRatePerSecond * deltaTime;
+            float value = targetSize - pendingSize;
+            pendingSize = ((Math.Abs(value) <= num) ? targetSize : (pendingSize + (float)Math.Sign(value) * num));
+            WriteQuantizedSize(cfg);
+        }
+
+        private void WriteQuantizedSize(RFMechanicsConfig cfg)
+        {
+            float num = entity.WatchedAttributes.GetFloat("entitySize", 1f);
+            float num2 = (float)cfg.EntitySizeWriteThreshold;
+            float num3 = (float)(Math.Round(pendingSize / num2) * (double)num2);
+            if (num3 != num)
+            {
+                entity.WatchedAttributes.SetFloat("entitySize", num3);
+                RFMechanicsModSystem.TryUpdatePmlEntityProperties(entity, out string _);
+                lastKnownSize = num3;
             }
         }
 
@@ -261,25 +389,20 @@ namespace rfmechanics
         /// legitimately sits far from the final target for minutes at a time, and that is not drift.</summary>
         private void SelfHealEntitySize(RFMechanicsConfig cfg)
         {
-            if (float.IsNaN(lastKnownSize)) return;
-
-            float actual = entity.WatchedAttributes.GetFloat("entitySize", 1f);
-            if (Math.Abs(actual - lastKnownSize) <= 0.001f) return;
-
-            float thew = entity.GetBehavior<ThewBehavior>()?.Thew ?? 0f;
-            float target = ComputeTargetSize(thew, cfg);
-            // Quantize here too -- an unquantized write lands off-grid, so the next tick's
-            // StepSizeTowardTarget would see it as a fresh grid crossing and write again immediately.
-            float q = (float)cfg.EntitySizeWriteThreshold;
-            float healed = (float)(Math.Round(target / q) * q);
-
-            entity.WatchedAttributes.SetFloat("entitySize", healed);
-            lastKnownSize = healed;
-            pendingSize = healed;
-            RFMechanicsModSystem.TryUpdatePmlEntityProperties(entity, out string message);
-            entity.World.Api.Logger.Warning(
-                "[rfmechanics] BandBehavior self-healed entitySize for entity {0}: {1:F3} -> {2:F3} ({3})",
-                entity.EntityId, actual, healed, message);
+            if (!float.IsNaN(lastKnownSize))
+            {
+                float num = entity.WatchedAttributes.GetFloat("entitySize", 1f);
+                if (!(Math.Abs(num - lastKnownSize) <= 0.001f))
+                {
+                    float num2 = (float)cfg.EntitySizeWriteThreshold;
+                    float num3 = (float)(Math.Round(targetSize / num2) * (double)num2);
+                    entity.WatchedAttributes.SetFloat("entitySize", num3);
+                    lastKnownSize = num3;
+                    pendingSize = num3;
+                    RFMechanicsModSystem.TryUpdatePmlEntityProperties(entity, out string message);
+                    entity.World.Api.Logger.Warning("[rfmechanics] BandBehavior self-healed entitySize for entity {0}: {1:F3} -> {2:F3} ({3})", entity.EntityId, num, num3, message);
+                }
+            }
         }
 
         private bool IsOrc()

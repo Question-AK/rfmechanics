@@ -78,11 +78,9 @@ internal static class HalfGiantRockPull
         return mainHand.Itemstack == stack;
     }
 
-    private static int CountOpenFaces(IBlockAccessor blocks, BlockPos pos)
+    internal static int CountOpenFaces(IBlockAccessor blocks, BlockPos pos)
     {
-        return HalfGiantRockRules.CountOpenFaces(
-            IsOpen(blocks, pos, BlockFacing.NORTH), IsOpen(blocks, pos, BlockFacing.EAST), IsOpen(blocks, pos, BlockFacing.SOUTH),
-            IsOpen(blocks, pos, BlockFacing.WEST), IsOpen(blocks, pos, BlockFacing.UP));
+        return HalfGiantRockRules.CountOpenFaces(IsOpen(blocks, pos, BlockFacing.NORTH), IsOpen(blocks, pos, BlockFacing.EAST), IsOpen(blocks, pos, BlockFacing.SOUTH), IsOpen(blocks, pos, BlockFacing.WEST), IsOpen(blocks, pos, BlockFacing.UP));
     }
 
     private static bool IsOpen(IBlockAccessor blocks, BlockPos pos, BlockFacing face)
@@ -91,12 +89,15 @@ internal static class HalfGiantRockPull
     }
 
     // Mirrors BlockBehaviorBreakIfFloating.IsSurroundedByNonSolid, the test that makes a rock drop itself.
-    private static bool IsAttached(IBlockAccessor blocks, BlockPos pos)
+    internal static bool IsAttached(IBlockAccessor blocks, BlockPos pos)
     {
-        foreach (BlockFacing face in BlockFacing.ALLFACES)
+        BlockFacing[] aLLFACES = BlockFacing.ALLFACES;
+        foreach (BlockFacing blockFacing in aLLFACES)
         {
-            if (blocks.IsSideSolid(pos.X + face.Normali.X, pos.InternalY + face.Normali.Y, pos.Z + face.Normali.Z, face.Opposite))
+            if (blocks.IsSideSolid(pos.X + blockFacing.Normali.X, pos.InternalY + blockFacing.Normali.Y, pos.Z + blockFacing.Normali.Z, blockFacing.Opposite))
+            {
                 return true;
+            }
         }
         return false;
     }

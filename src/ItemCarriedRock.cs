@@ -8,6 +8,8 @@ using Vintagestory.API.Config;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
+using Newtonsoft.Json.Linq;
+using Vintagestory.API.Datastructures;
 
 namespace rfmechanics;
 
@@ -37,6 +39,15 @@ public sealed class ItemCarriedRock : Item
     {
         base.OnLoaded(api);
         tpHandWindupTransform = Attributes?["tpHandWindupTransform"].AsObject<ModelTransform>()?.EnsureDefaultValues();
+        ApplyReticleSpeedMultiplier();
+    }
+
+    private void ApplyReticleSpeedMultiplier()
+    {
+        double num = HalfGiantAnimalCarryRules.ReticleSpeedMultiplier(RFMechanicsModSystem.Config?.HalfGiantThrowFullChargeSeconds ?? 2.0);
+        JObject jObject = (Attributes?.Token as JObject) ?? new JObject();
+        jObject["rangedWeaponsSpeedMul"] = num;
+        Attributes = new JsonObject(jObject);
     }
 
     public override void OnBeforeRender(ICoreClientAPI capi, ItemStack itemstack, EnumItemRenderTarget target, ref ItemRenderInfo renderinfo)

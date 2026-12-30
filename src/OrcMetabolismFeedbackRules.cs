@@ -11,9 +11,9 @@ public static class OrcMetabolismFeedbackRules
 
     public static double Curve(double satiety, double gate, double exponent)
     {
-        gate = Finite(gate, 0.5, 0.01, 1);
-        exponent = Finite(exponent, 1.5, 0.25, 5);
-        return Math.Pow(Math.Max(0, Math.Min(1, 1 - Finite(satiety, 1, 0, 1) / gate)), exponent);
+        gate = Finite(gate, 0.25, 0.01, 1.0);
+        exponent = Finite(exponent, 1.5, 0.25, 5.0);
+        return Math.Pow(Math.Max(0.0, Math.Min(1.0, 1.0 - Finite(satiety, 1.0, 0.0, 1.0) / gate)), exponent);
     }
 
     public static double LossPerHour(double before, double after, double gameHours)
@@ -36,14 +36,18 @@ public static class OrcMetabolismFeedbackRules
         return sprint ? 1 : Finite(walkingCost, 0.35, 0, 1);
     }
 
-    public static double Debt(double hourlyRate, double curve, double hours, double exertion)
-        { return Finite(hourlyRate, 0.6, 0, 10) * Finite(curve, 0, 0, 1)
-            * Finite(hours, 0, 0, 1) * Finite(exertion, 0, 0, 1); }
-
-    public static int DepthBand(double y, double seaLevel)
+    public static double ProteinCost(double hourlyRate, double hours, double exertion)
     {
-        if (seaLevel <= 0 || double.IsNaN(y) || double.IsInfinity(y)) return 0;
-        return Math.Min(3, (int)(Math.Max(0, (seaLevel - y) / seaLevel) * 4));
+        return Finite(hourlyRate, 0.6, 0.0, 10.0) * Finite(hours, 0.0, 0.0, 1.0) * Finite(exertion, 0.0, 0.0, 1.0);
+    }
+
+    public static int DepthBand(double depthFraction)
+    {
+        if (double.IsNaN(depthFraction) || double.IsInfinity(depthFraction))
+        {
+            return 0;
+        }
+        return Math.Min(3, (int)(Math.Max(0.0, depthFraction) * 4.0));
     }
 }
 

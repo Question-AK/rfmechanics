@@ -2,19 +2,40 @@ using HarmonyLib;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.GameContent;
+using System.Runtime.CompilerServices;
 
 namespace rfmechanics;
 
 // Run after the health delegates (including vanilla armor/shields) but BEFORE health
 // subtraction. No duplicate natural layer and no shared entity/type properties changed.
-[HarmonyPatch(typeof(EntityBehaviorHealth), "ApplyOnDamageDelegates")]
+[HarmonyPatch(typeof(EntityBehaviorHealth), "OnEntityReceiveDamage")]
 public static class OrcNaturalProtectionPatch
 {
-    [HarmonyPostfix]
-    public static void Postfix(EntityBehaviorHealth __instance, DamageSource damageSource, ref float damage)
+    private static readonly ConditionalWeakTable<EntityBehaviorHealth, OnDamagedDelegate> Delegates = new ConditionalWeakTable<EntityBehaviorHealth, OnDamagedDelegate>();
+
+    [HarmonyPrefix]
+    [HarmonyBefore(new string[] { "downed.server" })]
+    public static void Prefix(EntityBehaviorHealth __instance)
     {
-        if (__instance.entity is not EntityPlayer self || self.World.Side != EnumAppSide.Server
-            || !self.Alive || !float.IsFinite(damage) || damage <= 0 || damageSource == null) return;
-        self.Api.ModLoader.GetModSystem<OrcSkinModSystem>()?.Protect(self, damageSource, ref damage);
+        if (__instance.entity is EntityPlayer entityPlayer && entityPlayer.World.Side == EnumAppSide.Server)
+        {
+            OnDamagedDelegate value = Delegates.GetValue(__instance, Create);
+            __instance.onDamaged -= value;
+            __instance.onDamaged += value;
+        }
     }
+
+    private static OnDamagedDelegate Create(EntityBehaviorHealth health)
+    {
+        return (float damage, DamageSource damageSource) =>
+        {
+            if (!(health.entity is EntityPlayer { Alive: not false } entityPlayer) || !float.IsFinite(damage) || damage <= 0f || damageSource == null)
+            {
+                return damage;
+            }
+            entityPlayer.Api.ModLoader.GetModSystem<OrcSkinModSystem>()?.Protect(entityPlayer, damageSource, ref damage);
+            return damage;
+        };
+    }
+
 }

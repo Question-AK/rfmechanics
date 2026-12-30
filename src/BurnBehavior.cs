@@ -2,6 +2,7 @@ using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.GameContent;
+using Vintagestory.API.Datastructures;
 
 namespace rfmechanics
 {
@@ -20,14 +21,10 @@ namespace rfmechanics
     /// </summary>
     public class BurnBehavior : EntityBehavior
     {
-        /// <summary>Reference bar for /rfthew dump: vanilla base player MaxHealth (player.json), not this orc's actual band-boosted MaxHealth.</summary>
-        public const float ReferenceBarHp = 15f;
-
 
         private float accum;
         private long fastListenerId = -1;
         private bool burning;
-        private float debtIncurredThisBurn;
         private float healedForNotice;
         private bool noticeSent;
 
@@ -35,8 +32,16 @@ namespace rfmechanics
 
         public override string PropertyName() => "rfburn";
 
+        public override void Initialize(EntityProperties properties, JsonObject attributes)
+        {
+            base.Initialize(properties, attributes);
+            if (entity.World.Side == EnumAppSide.Server)
+            {
+                OrcState.SetBit(entity, 1, value: false);
+            }
+        }
+
         public bool Burning => burning;
-        public float DebtIncurredThisBurn => debtIncurredThisBurn;
 
         public override void OnGameTick(float deltaTime)
         {
@@ -54,9 +59,14 @@ namespace rfmechanics
         public override void OnEntityReceiveDamage(DamageSource damageSource, ref float damage)
         {
             base.OnEntityReceiveDamage(damageSource, ref damage);
-            if (entity.World.Side != EnumAppSide.Server) return;
-
-            Evaluate();
+            if (entity.World.Side == EnumAppSide.Server)
+            {
+                if (damage > 0f && IsOrc())
+                {
+                    OrcPvpHitMark.Record(entity, damageSource, damage);
+                }
+                Evaluate();
+            }
         }
 
         public override void OnEntityDeath(DamageSource damageSourceForDeath)
@@ -72,39 +82,51 @@ namespace rfmechanics
         /// <summary>Idempotent -- re-entering while already burning, or exiting while already stopped, are both no-ops.</summary>
         private void Evaluate()
         {
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null || !cfg.EnableBurn || !cfg.EnableThew || !entity.Alive || !IsOrc())
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null || !Enabled(config) || !entity.Alive || !IsOrc())
             {
-                if (burning) StopBurn();
+                if (burning)
+                {
+                    StopBurn();
+                }
                 return;
             }
-
-            var healthBhv = entity.GetBehavior<EntityBehaviorHealth>();
-            var thewBhv = entity.GetBehavior<ThewBehavior>();
-            if (healthBhv == null || thewBhv == null || healthBhv.MaxHealth <= 0f)
+            EntityBehaviorHealth behavior = entity.GetBehavior<EntityBehaviorHealth>();
+            EntityBehaviorHunger behavior2 = entity.GetBehavior<EntityBehaviorHunger>();
+            if (behavior == null || behavior2 == null || behavior.MaxHealth <= 0f || behavior2.MaxSaturation <= 0f)
             {
-                if (burning) StopBurn();
+                if (burning)
+                {
+                    StopBurn();
+                }
                 return;
             }
-
-            // BurnActivationHealthFracGap is a performance-only cutoff (skips the fast tick when
-            // the cubic curve's effect would be imperceptible) -- not a game-design threshold.
-            float frac = healthBhv.Health / healthBhv.MaxHealth;
-            bool shouldBurn = (1f - frac) > (float)cfg.BurnActivationHealthFracGap && thewBhv.Thew > (float)cfg.BurnThewFloor;
-
-            if (shouldBurn && !burning) StartBurn();
-            else if (!shouldBurn && burning) StopBurn();
+            float num = behavior.Health / behavior.MaxHealth;
+            bool flag = ((!config.EnableOrcLowHealthHeal) ? (num < (float)config.BurnHealthFracStart && behavior2.ProteinLevel / behavior2.MaxSaturation > (float)config.BurnProteinFloor) : OrcHealRules.ShouldHeal(num, behavior2.Saturation, IsBlooded(), config.OrcHealStopFrac));
+            if (flag && !burning)
+            {
+                StartBurn();
+            }
+            else if (!flag && burning)
+            {
+                StopBurn();
+            }
         }
 
         private void StartBurn()
         {
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null) return;
-
-            burning = true;
-            debtIncurredThisBurn = 0f;
-            healedForNotice = 0; noticeSent = false;
-            fastListenerId = entity.World.RegisterGameTickListener(FastTick, cfg.BurnFastTickMs, 0);
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config != null)
+            {
+                burning = true;
+                healedForNotice = 0f;
+                noticeSent = false;
+                fastListenerId = entity.World.RegisterGameTickListener(FastTick, config.BurnFastTickMs);
+                if (entity.World.Side == EnumAppSide.Server)
+                {
+                    OrcState.SetBit(entity, 1, value: true);
+                }
+            }
         }
 
         private void StopBurn()
@@ -112,58 +134,101 @@ namespace rfmechanics
             if (fastListenerId >= 0)
             {
                 entity.World.UnregisterGameTickListener(fastListenerId);
-                fastListenerId = -1;
+                fastListenerId = -1L;
             }
             burning = false;
+            if (entity.World.Side == EnumAppSide.Server)
+            {
+                OrcState.SetBit(entity, 1, value: false);
+            }
         }
 
         private void FastTick(float deltaTime)
         {
-            if (entity.World.Side != EnumAppSide.Server) { StopBurn(); return; }
-
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null || !cfg.EnableBurn || !cfg.EnableThew || !entity.Alive)
+            if (entity.World.Side != EnumAppSide.Server)
             {
                 StopBurn();
                 return;
             }
-
-            var healthBhv = entity.GetBehavior<EntityBehaviorHealth>();
-            var thewBhv = entity.GetBehavior<ThewBehavior>();
-            if (healthBhv == null || thewBhv == null || healthBhv.MaxHealth <= 0f)
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null || !Enabled(config) || !entity.Alive)
             {
                 StopBurn();
                 return;
             }
-
-            if (thewBhv.Thew <= (float)cfg.BurnThewFloor)
+            EntityBehaviorHealth behavior = entity.GetBehavior<EntityBehaviorHealth>();
+            EntityBehaviorHunger behavior2 = entity.GetBehavior<EntityBehaviorHunger>();
+            if (behavior == null || behavior2 == null || behavior.MaxHealth <= 0f || behavior2.MaxSaturation <= 0f)
             {
                 StopBurn();
                 return;
             }
+            if (config.EnableOrcLowHealthHeal)
+            {
+                HealTick(config, behavior, behavior2, deltaTime);
+                return;
+            }
+            if (behavior2.ProteinLevel / behavior2.MaxSaturation <= (float)config.BurnProteinFloor)
+            {
+                StopBurn();
+                return;
+            }
+            float num = behavior.Health / behavior.MaxHealth;
+            float num2 = (float)Math.Pow(Math.Max(0.0, 1.0 - (double)num), config.BurnCurveExponent);
+            float num3 = (float)config.BurnMaxHealPerSecond * num2 * deltaTime;
+            float num4 = num3 * (float)config.BurnProteinPerHp * behavior2.MaxSaturation;
+            behavior2.ProteinLevel = Math.Max(0f, behavior2.ProteinLevel - num4);
+            behavior2.UpdateNutrientHealthBoost();
+            float health = behavior.Health;
+            behavior.Health = Math.Min(behavior.Health + num3, behavior.MaxHealth);
+            NoteHealed(behavior.Health - health);
+            if (behavior.Health / behavior.MaxHealth >= (float)config.BurnHealthFracStart)
+            {
+                StopBurn();
+            }
+        }
 
-            // Recomputed fresh from the CURRENT healthFrac each tick (not cached from StartBurn)
-            // so the rate escalates smoothly as health drops within the same burn session. No
-            // longer capped by available Thew -- healing incurs debt (BurnDebt) instead of
-            // spending Thew directly, so there's no per-tick budget to run out of.
-            float healthFrac = healthBhv.Health / healthBhv.MaxHealth;
-            float curveMult = (float)Math.Pow(Math.Max(0.0, 1.0 - healthFrac), cfg.BurnCurveExponent);
-            float hpToApply = (float)cfg.BurnMaxHealPerSecond * curveMult * deltaTime;
-            float debtIncurred = hpToApply * (float)cfg.BurnThewPerHp;
+        private void HealTick(RFMechanicsConfig cfg, EntityBehaviorHealth healthBhv, EntityBehaviorHunger hunger, float deltaTime)
+        {
+            bool blooded = IsBlooded();
+            double hp = OrcHealRules.HealAmount(OrcHealRules.RatePerSecond(healthBhv.Health / healthBhv.MaxHealth, cfg.OrcHealStopFrac, cfg.BurnMaxHealPerSecond, cfg.BurnCurveExponent, blooded, cfg.OrcBloodedRegenHpPerSecond, OrcPvpHitMark.InWindow(entity, cfg), cfg.OrcHealPvpRateMul, GoblinFester.HealFactor(entity, cfg)), deltaTime, healthBhv.Health, healthBhv.MaxHealth, OrcHealRules.CapFrac(blooded, cfg.OrcHealStopFrac));
+            hp = OrcHealRules.AffordableHp(hp, hunger.Saturation, cfg.OrcHealSatietyPerHp, hunger.MaxSaturation);
+            if (hp > 0.0)
+            {
+                double cost = OrcHealRules.SatietyCost(hp, cfg.OrcHealSatietyPerHp, hunger.MaxSaturation);
+                hunger.Saturation = (float)OrcHealRules.RemainingSatiety(hunger.Saturation, cost);
+                float health = healthBhv.Health;
+                healthBhv.Health = Math.Min(healthBhv.Health + (float)hp, healthBhv.MaxHealth);
+                NoteHealed(healthBhv.Health - health);
+            }
+            if (!OrcHealRules.ShouldHeal(healthBhv.Health / healthBhv.MaxHealth, hunger.Saturation, blooded, cfg.OrcHealStopFrac))
+            {
+                StopBurn();
+            }
+        }
 
-            thewBhv.BurnDebt += debtIncurred;
-            debtIncurredThisBurn += debtIncurred;
-            float beforeHeal = healthBhv.Health;
-            healthBhv.Health = Math.Min(healthBhv.Health + hpToApply, healthBhv.MaxHealth);
-            healedForNotice += Math.Max(0, healthBhv.Health - beforeHeal);
+        private void NoteHealed(float healed)
+        {
+            healedForNotice += Math.Max(0f, healed);
             if (!noticeSent && healedForNotice >= 0.1f)
-            { noticeSent = true; RaceFeedbackModSystem.Send(entity, "burn"); }
-
-            float newFrac = healthBhv.Health / healthBhv.MaxHealth;
-            if ((1f - newFrac) <= (float)cfg.BurnActivationHealthFracGap)
             {
-                StopBurn();
+                noticeSent = true;
+                RaceFeedbackModSystem.Send(entity, "burn");
             }
+        }
+
+        private static bool Enabled(RFMechanicsConfig cfg)
+        {
+            if (!cfg.EnableOrcLowHealthHeal)
+            {
+                return cfg.EnableBurn;
+            }
+            return true;
+        }
+
+        private bool IsBlooded()
+        {
+            return (entity.WatchedAttributes.GetInt("rf-orc-state") & 4) != 0;
         }
 
         private bool IsOrc()

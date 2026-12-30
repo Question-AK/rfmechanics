@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 
 namespace rfmechanics;
 
@@ -14,9 +15,6 @@ public class RFMechanicsConfig
     public double FrenzyResponseExponent { get; set; } = 1.5;
     public double FrenzyResponseWriteThreshold { get; set; } = 0.0025;
     public double FrenzyWalkingDebtMultiplier { get; set; } = 0.35;
-    public double ThewLossSmokeFullRate { get; set; } = 0.12;
-    public double ThewLossSmokeThinInterval { get; set; } = 6;
-    public double ThewLossSmokeFullInterval { get; set; } = 1.2;
 
     // Local hunting trial; separate names leave older saved smell tuning untouched.
     public bool EnableOrcHunting { get; set; } = true;
@@ -27,10 +25,7 @@ public class RFMechanicsConfig
     public double OrcSlowFocusLevel { get; set; } = 0.35;
     public double OrcSlowFocusMaxSpeed { get; set; } = 1.5;
     public int OrcSmellSourceLimit { get; set; } = 12;
-    // Legacy held-sniff setting; stance has an immediate first whiff.
-    public double OrcQuickSniffMs { get; set; } = 100;
     public double OrcDeepFocusSeconds { get; set; } = 4;
-    public double OrcQuickRange { get; set; } = 24;
     public double OrcDeepRange { get; set; } = 64;
     public double OrcPassiveRange { get; set; } = 20;
     public double OrcWhiffIntervalSeconds { get; set; } = 4;
@@ -50,22 +45,44 @@ public class RFMechanicsConfig
     public double WatchfulnessCooldownMaximumSeconds { get; set; } = 15;
     public double WatchfulnessMinimumSpeed { get; set; } = 0.2;
     public bool WatchfulnessDiagnostics { get; set; } = false;
-    public double WatchfulnessObservationSeconds { get; set; } = 2;
+    public double WatchfulnessObservationSeconds { get; set; } = 3.0;
     /// <summary>Default trait code for the dwarf race. Loaded from config so it is trivially changeable.</summary>
     public string DwarfTraitCode { get; set; } = "rf-dwarf-positive";
 
     public bool EnableDwarfStonebrace { get; set; } = true;
     public double DwarfStonebraceMovementFactor { get; set; } = 0.50;
-    public double DwarfStonebraceKnockbackReduction { get; set; } = 0.80;
-    public double DwarfStonebraceOpenDamageReduction { get; set; } = 0.30;
-    public double DwarfStonebraceEnclosedDamageReduction { get; set; } = 0.60;
+
+    public double DwarfStonebraceBase { get; set; } = 0.15;
+
+    public double DwarfStonebraceEnclosureWeight { get; set; } = 0.15;
+
+    public double DwarfStonebraceDepthWeight { get; set; } = 0.3;
+
+    public int DwarfStonebraceFullDepthBlocks { get; set; } = 64;
+
+    public double DwarfStonebracePlacedStoneWeight { get; set; } = 0.5;
     public double DwarfStonebraceMaximumDamageReduction { get; set; } = 0.60;
     public double DwarfStonebraceReleaseFadeSeconds { get; set; } = 2.0;
     public int DwarfStonebraceEnvironmentIntervalMilliseconds { get; set; } = 250;
-    public int DwarfStonebraceDepthFloorY { get; set; } = 0;
     public int DwarfStonebraceSunlightThreshold { get; set; } = 16;
     public int DwarfStonebraceEnclosureScanDistance { get; set; } = 4;
     public string[] DwarfStonebraceStoneCodePrefixes { get; set; } = new[] { "rock-", "crackedrock-", "meteorite-", "stalagsection-" };
+
+    public bool DwarfStonebraceFeedbackEnabled { get; set; } = true;
+
+    public double DwarfStonebraceVignetteMaxAlpha { get; set; } = 0.35;
+
+    public bool EnableDwarfSureFoot { get; set; } = true;
+
+    public int DwarfSureFootMinDrop { get; set; } = 2;
+
+    public bool EnableElfCardinalSense { get; set; }
+
+    public double ElfSenseTargetX { get; set; }
+
+    public double ElfSenseTargetZ { get; set; }
+
+    public double ElfSenseHideRadius { get; set; } = 3.0;
 
     /// <summary>Weight for the depth component of the mining speed bonus.</summary>
     public double MiningDepthWeight { get; set; } = 1.0;
@@ -83,7 +100,7 @@ public class RFMechanicsConfig
     public double OreThreshold { get; set; } = 0.4;
 
     /// <summary>Maximum ore bonus multiplier applied at maximum depth fraction.</summary>
-    public double OreCeiling { get; set; } = 0.75;
+    public double OreCeiling { get; set; }
 
     /// <summary>Master toggle for the ore yield curve.</summary>
     public bool EnableOreCurve { get; set; } = true;
@@ -200,7 +217,21 @@ public class RFMechanicsConfig
     /// engages. Guards against the tick/render scheduling race between EntityControls.RightMouseDown
     /// (fixed 20ms tick) and Controls.HandUse (set from render-stage interaction dispatch) --
     /// without this, a container/block click can read as a one-tick zoom-then-cancel flicker.</summary>
-    public double ElfZoomEngageDelayMs { get; set; } = 120.0;
+    public double ElfZoomEngageDelayMs { get; set; } = 250.0;
+
+    public bool EnableElfZoomAimFix { get; set; } = true;
+
+    public double ElfZoomInTransitionMs { get; set; } = 700.0;
+
+    public bool EnableElfLogRotate { get; set; } = true;
+
+    public bool EnableElfBowAim { get; set; } = true;
+
+    public double ElfBowAimSway { get; set; } = 0.1;
+
+    public double ElfBowTireDelayMult { get; set; } = 3.0;
+
+    public double ElfBowTiredSway { get; set; } = 1.0;
 
     // â”€â”€ Elf identity â”€â”€
 
@@ -230,19 +261,10 @@ public class RFMechanicsConfig
     /// would otherwise overwrite.</summary>
     public double HalfGiantStepHeightOverride { get; set; } = 2.1;
 
-    /// <summary>DORMANT: superseded by EnableStepHeight -- stepping is no longer elf-gated. No
-    /// longer read anywhere; left in place so existing rfmechanics.json installs don't drop the key.</summary>
-    public bool EnableElfStepHeight { get; set; } = true;
-
     /// <summary>DORMANT: the pre-M1 elf step height, read only by MigrateStepHeight. Never an
     /// active key again -- ElfStepHeightOverride carries the elf value now, and keeping the two
     /// separate is what stops the 2.0 elf default from migrating onto every race.</summary>
     public double ElfStepHeightValue { get; set; } = LegacyElfStepHeightDefault;
-
-    /// <summary>DORMANT: the per-player toggle ("rf-elf-stepheight-enabled") and its
-    /// "/rfelfstepheight toggle" command are retired; stepping cannot be switched off per player.
-    /// Left in place so existing rfmechanics.json installs don't drop the key.</summary>
-    public bool ElfStepHeightDefaultEnabled { get; set; } = true;
 
     /// <summary>0 = pre-M1 (elf-gated), 1 = M1 universal, 2 = baseline plus elf override.</summary>
     public int StepHeightRevision { get; set; }
@@ -271,177 +293,66 @@ public class RFMechanicsConfig
         return true;
     }
 
-    // â”€â”€ Elf living harvest yield (Phase 4 stub, E3.1) â”€â”€
+    internal bool MigrateBandSizes()
+    {
+        if (BandSizesRevision >= 1)
+        {
+            return false;
+        }
+        if (BandSizes != null && BandSizes.Lean == 0.9)
+        {
+            BandSizes.Lean = 1.0;
+        }
+        BandSizesRevision = 1;
+        return true;
+    }
 
-    /// <summary>Yield multiplier at attunement 0. Stub only -- Phase 4 wires this to the actual
-    /// harvest tool once D3 (shears vs. knife) is settled; ComputeHarvestYieldMultiplier is not
-    /// called from anywhere yet.</summary>
-    public double ElfHarvestYieldPoor { get; set; } = 0.25;
-
-    /// <summary>Yield multiplier at attunement 100.</summary>
-    public double ElfHarvestYieldFull { get; set; } = 1.0;
-
-    // â”€â”€ Thew (Orc) â”€â”€
-
-    /// <summary>Master toggle for the Thew mechanic (gain/decay tick and preserved-protein multiplier).</summary>
-    public bool EnableThew { get; set; } = true;
-
-    /// <summary>Tick cadence, in seconds, for ThewBehavior's gain/decay evaluation.</summary>
-    public double ThewTickInterval { get; set; } = 6.0;
+    internal bool MigrateOrcTuning()
+    {
+        if (OrcTuningRevision >= 1)
+        {
+            return false;
+        }
+        if (FrenzySatietyGate == 0.5)
+        {
+            FrenzySatietyGate = 0.25;
+        }
+        if (BurnProteinPerHp == 0.005)
+        {
+            BurnProteinPerHp = 0.03;
+        }
+        OrcTuningRevision = 1;
+        return true;
+    }
 
     /// <summary>Trait code for the orc race. Note the model itself is spelled "ork" in racialequality/PlayerModelLib -- "orc" is this mod's own naming.</summary>
     public string OrcTraitCode { get; set; } = "rf-orc-positive";
 
-    /// <summary>DORMANT: orc's stomach multiplier now lives in traits.json (rf-orc-positive's
-    /// maxSaturationFactor) like every other race. No longer read anywhere; left in place so
-    /// existing rfmechanics.json installs don't drop the key.</summary>
-    public double OrcStomachMultiplier { get; set; } = 2.5;
+    public bool EnableHaze { get; set; } = true;
 
-    /// <summary>DORMANT: paired with OrcStomachMultiplier above -- no longer read anywhere; left
-    /// in place so existing rfmechanics.json installs don't drop the key.</summary>
-    public OrcStomachStackingMode StomachStackingMode { get; set; } = OrcStomachStackingMode.Max;
+    public double HazeRenderRange { get; set; } = 24.0;
 
-    /// <summary>Ceiling Thew is reset down to on death, never up -- a Thew &gt; this value drops to
-    /// it; Thew already at or below it is left alone.</summary>
-    public double ThewDeathResetCap { get; set; } = 0.4;
+    public int HazeTickIntervalMs { get; set; } = 150;
 
-    /// <summary>Food-type gate on Thew gain: whenever the last item eaten resolved to
-    /// Fruit/Vegetable/Grain, BOTH the hourly tick gain and the eat-pulse are blocked regardless
-    /// of ProteinLevel/satFrac, so a residually-elevated ProteinLevel from an earlier meat meal
-    /// can't be "ridden" by topping off satiety on cheap grain/veg/fruit afterward.</summary>
-    public bool EnableThewFoodTypeGate { get; set; } = true;
+    public int HazeOpacity { get; set; } = 70;
 
-    /// <summary>Three satiety zones, no ramp: gain above ThewGainSatietyGate, drift between it
-    /// and ThewDecayLowSatietyThreshold, decay below that, all per in-game hour (ThewBehavior
-    /// samples world.Calendar.ElapsedHours deltas, not real time, so this rate is invariant to
-    /// the server's day length). Applied before the per-band ThewGainBandMult multiplier.</summary>
-    public double ThewGainPerHour { get; set; } = 0.0025;
+    public double HazeParticleSize { get; set; } = 0.12;
 
-    /// <summary>Per-band multiplier on ThewGainPerHour -- Lean gains fastest (provisioning is
-    /// easy to keep up), Bulky slowest (war-form resists being built further while already
-    /// deep). Locked: Lean 1.2 / Standard 1.0 / Bulky 0.8.</summary>
-    public OrcBandTriple ThewGainBandMult { get; set; } = new OrcBandTriple { Lean = 1.2, Standard = 1.0, Bulky = 0.8 };
+    public double HazeLifeSeconds { get; set; } = 18.0;
 
-    /// <summary>satFrac boundary above which the gain zone applies (below it, drift or decay
-    /// applies instead -- see ThewDecayLowSatietyThreshold).</summary>
-    public double ThewGainSatietyGate { get; set; } = 0.75;
+    public double HazeBurnDensity { get; set; } = 3.0;
 
-    /// <summary>Per-in-game-hour Thew loss while satFrac sits in the drift zone (between
-    /// ThewDecayLowSatietyThreshold and ThewGainSatietyGate) -- well-fed but not gaining.</summary>
-    public double ThewDriftPerHour { get; set; } = 0.0025;
+    public double HazeFrenzyDensity { get; set; } = 6.0;
 
-    /// <summary>satFrac boundary below which the steeper low-satiety decay applies instead of drift.</summary>
-    public double ThewDecayLowSatietyThreshold { get; set; } = 0.20;
+    public bool HazeWindAffected { get; set; } = true;
 
-    /// <summary>Per-in-game-hour Thew loss while satFrac is below ThewDecayLowSatietyThreshold
-    /// but Saturation hasn't hit exactly 0 (see ThewDecayStarvingPerHour for that case).</summary>
-    public double ThewDecayLowSatietyPerHour { get; set; } = 0.05;
+    public int HazeBurnGlow { get; set; } = 80;
 
-    /// <summary>Per-in-game-hour Thew loss while Saturation == 0 exactly, matching vanilla's own
-    /// starvation-damage trigger. Steepest tier -- overrides ThewDecayLowSatietyPerHour.</summary>
-    public double ThewDecayStarvingPerHour { get; set; } = 0.20;
+    public int HazeFrenzyGlow { get; set; } = 30;
 
-    /// <summary>DORMANT: the eat-pulse mechanic this fed (a flat grant per bite) was removed. No
-    /// longer read anywhere; left in place so existing rfmechanics.json installs don't drop the key.</summary>
-    public double ThewPerBite { get; set; } = 0.001;
+    public int[] HazeBurnColorRgb { get; set; } = new int[3] { 230, 60, 30 };
 
-    /// <summary>DORMANT: superseded -- proportional-to-saturation grants no longer need a
-    /// farming-prevention cooldown, and a cooldown actively worked against multi-ingredient
-    /// meals (which fire OnEntityReceiveSaturation once per ingredient). No longer read anywhere; left in place for install compatibility.</summary>
-    public double BiteCooldownSec { get; set; } = 60.0;
-
-    /// <summary>Threshold above which the protein gain condition is met -- checked against BOTH
-    /// ProteinLevel and DairyLevel (see ThewBehavior.IsProteinGated). Tuned against ProteinLevel:
-    /// one fresh cooked meat delivers +112 protein from near-zero, so 150 requires sustained
-    /// meat-eating, not one snack. Whether 150 is well-calibrated for DairyLevel too is untested.</summary>
-    public double ProteinGateLevel { get; set; } = 150.0;
-
-    /// <summary>Master toggle for the seasonal Thew gain multiplier. On by default (2026-08-23) --
-    /// settled design is orcs bulk before winter and lean out through it.</summary>
-    public bool SeasonalGainEnabled { get; set; } = true;
-
-    /// <summary>Per-season Thew gain multipliers, applied only when SeasonalGainEnabled is true.</summary>
-    public ThewSeasonalMultipliers SeasonalGainMultipliers { get; set; } = new ThewSeasonalMultipliers();
-
-    /// <summary>One-time starting Thew value applied the first time an entity is ever detected as
-    /// orc (character creation, or the first-ever race-swap into orc) -- distinguishes "never
-    /// initialized" from "genuinely decayed to zero" via ThewBehavior's InitializedKey sentinel.
-    /// 0.4 sits a player just above LeanToStandard (0.35) so a new orc starts Standard, not
-    /// several hours of Lean.</summary>
-    public double ThewCreationFloor { get; set; } = 0.4;
-
-    // â”€â”€ Thew Debt (Orc) â”€â”€
-
-    /// <summary>Per-in-game-hour Thew moved from ThewBehavior's own tick into paying down
-    /// outstanding Burn/Frenzy debt (see BurnDebt/FrenzyDebt), applied to the sum of both
-    /// counters. Stalls at Thew == 0 -- see ThewBehavior.OnGameTick's debt-drain step.</summary>
-    public double DebtDrainPerHour { get; set; } = 0.04;
-
-    /// <summary>Debt repaid per point of raw saturation on any eat event, regardless of protein
-    /// gate or food type -- eating pays debt before anything else. Burn debt is paid first, then
-    /// frenzy debt (see ThewDebtRepayPatch).</summary>
-    public double DebtRepaidPerSaturationPoint { get; set; } = 0.0000533;
-
-    // â”€â”€ Puff Cue (Orc) â”€â”€
-
-    /// <summary>Master toggle for the client-side orc state particle cue.</summary>
-    public bool EnablePuff { get; set; } = true;
-
-    /// <summary>Total debt (BurnDebt + FrenzyDebt) above which the state byte reads "heavy debt"
-    /// (3) instead of "light debt" (2).</summary>
-    public double HeavyDebtThreshold { get; set; } = 0.15;
-
-    /// <summary>Real seconds between puff bursts while state == 1 (gaining: satFrac above
-    /// ThewGainSatietyGate, no debt). Local-player-only render.</summary>
-    public double PuffIntervalGaining { get; set; } = 6.0;
-
-    /// <summary>Real seconds between puff bursts while state == 2 (light debt: total debt above 0,
-    /// at or below HeavyDebtThreshold). Renders for every nearby player.</summary>
-    public double PuffIntervalLightDebt { get; set; } = 3.0;
-
-    /// <summary>Real seconds between puff bursts while state == 3 (heavy debt: total debt above
-    /// HeavyDebtThreshold). Renders for every nearby player.</summary>
-    public double PuffIntervalHeavyDebt { get; set; } = 1.5;
-
-    /// <summary>Max distance, in blocks, from the viewing client's own player at which a puff
-    /// burst still renders -- beyond this, skipped entirely rather than just faded.</summary>
-    public double PuffRenderRange { get; set; } = 24.0;
-
-    /// <summary>Particle count per burst, fixed regardless of state -- only the interval between
-    /// bursts scales with state, never the burst size. TUNING: not locked.</summary>
-    public double PuffParticleCount { get; set; } = 10.0;
-
-    /// <summary>Client particle-listener cadence, in milliseconds; does not change the server's state-publication cadence.</summary>
-    public int PuffTickIntervalMs { get; set; } = 100;
-
-    /// <summary>Real seconds between bursts for active Burn (state 4) and net Thew loss (state 5).</summary>
-    public double PuffIntervalBurning { get; set; } = 0.35;
-    public double PuffIntervalLosing { get; set; } = 0.75;
-
-    /// <summary>Base particle lifetime and additional random lifetime, in real seconds.</summary>
-    public double PuffLifeSeconds { get; set; } = 1.8;
-    public double PuffLifeVariationSeconds { get; set; } = 0.6;
-    public double PuffMinSize { get; set; } = 0.20;
-    public double PuffMaxSize { get; set; } = 0.40;
-    public double PuffSizeGrowth { get; set; } = 1.0;
-
-    /// <summary>Initial alpha (0..255), faded to zero over the lifetime; RGB colors by visual state.</summary>
-    public int PuffOpacity { get; set; } = 80;
-    public int[] PuffSteamColorRgb { get; set; } = new[] { 190, 205, 210 };
-    public int[] PuffSmokeColorRgb { get; set; } = new[] { 100, 95, 90 };
-    public int[] PuffBurnColorRgb { get; set; } = new[] { 150, 130, 110 };
-
-    public double PuffGravityEffect { get; set; } = 0.0;
-    public double PuffRiseSpeedMin { get; set; } = 0.25;
-    public double PuffRiseSpeedMax { get; set; } = 0.50;
-    public double PuffHorizontalSpeed { get; set; } = 0.08;
-
-    /// <summary>Full spawn-box extents in blocks, centered horizontally on the player.</summary>
-    public double PuffHorizontalSpread { get; set; } = 0.45;
-    public double PuffVerticalSpread { get; set; } = 0.30;
-    public double PuffSpawnHeightEyeFraction { get; set; } = 0.65;
-    public bool PuffWindAffected { get; set; } = true;
-    public double PuffWindAffectedness { get; set; } = 0.20;
+    public int[] HazeFrenzyColorRgb { get; set; } = new int[3] { 150, 130, 110 };
 
     // â”€â”€ Bands (Orc, Phase 3) â”€â”€
 
@@ -467,7 +378,22 @@ public class RFMechanicsConfig
     /// <summary>Target entitySize (WatchedAttributes, real hitbox via PlayerModelLib) per band.
     /// Orc practical max is entitySize 1.5 (T3, notes/orc-phase0-results.md) -- these sit well
     /// inside it. MinCollisionBox/MaxCollisionBox on ork-char.json (0.86-1.35) never clamp these.</summary>
-    public OrcBandTriple BandSizes { get; set; } = new OrcBandTriple { Lean = 0.90, Standard = 1.12, Bulky = 1.28 };
+    public OrcBandTriple BandSizes { get; set; } = new OrcBandTriple
+    {
+        Lean = 1.0,
+        Standard = 1.15,
+        Bulky = 1.3
+    };
+
+    public int BandSizesRevision { get; set; }
+
+    public bool EnableHeadroomGuard { get; set; } = true;
+
+    public double HeadroomGuardMinStandingHeight { get; set; } = 2.0;
+
+    public double HeadroomGuardEyeMargin { get; set; } = 0.25;
+
+    public int OrcTuningRevision { get; set; }
 
     /// <summary>Max entitySize change per real second, either direction. entitySize now tracks
     /// Thew continuously (see BandBehavior.ComputeTargetSize), not band membership, so this rate
@@ -487,7 +413,12 @@ public class RFMechanicsConfig
     /// <summary>Per-band hungerrate multiplier, applied as a Stats.Set delta (target - 1) under
     /// source "rf-orc-band" on the vanilla "hungerrate" category. Lean unmodified (1.0),
     /// Standard 1.3x, Bulky 1.8x.</summary>
-    public OrcBandTriple HungerRateMult { get; set; } = new OrcBandTriple { Lean = 1.0, Standard = 1.3, Bulky = 1.8 };
+    public OrcBandTriple HungerRateMult { get; set; } = new OrcBandTriple
+    {
+        Lean = 1.0,
+        Standard = 1.0,
+        Bulky = 1.0
+    };
 
     /// <summary>Per-band walkspeed delta (already in Stats.Set-delta units, not a target
     /// multiplier), applied under source "rf-orc-band" on "walkspeed". Lean unmodified.</summary>
@@ -497,7 +428,12 @@ public class RFMechanicsConfig
     /// (delta units == literal HP points added, per EntityBehaviorHealth.UpdateMaxHealth's
     /// "GetBlended(...) - 1f" formula) followed by an explicit UpdateMaxHealth() call, since
     /// nothing else re-triggers it off a bare Stats.Set.</summary>
-    public OrcBandTriple MaxHpExtraPoints { get; set; } = new OrcBandTriple { Lean = -1.0, Standard = 2.0, Bulky = 6.0 };
+    public OrcBandTriple MaxHpExtraPoints { get; set; } = new OrcBandTriple
+    {
+        Lean = 0.0,
+        Standard = 2.0,
+        Bulky = 6.0
+    };
 
     /// <summary>Per-band delta on the vanilla "animalSeekingRange" blended stat (consumed live in
     /// AiTaskBaseTargetable.CanSensePlayer, no Harmony patch needed). Lean is the stalker/
@@ -513,7 +449,12 @@ public class RFMechanicsConfig
     /// <summary>Per-band extra delta on "rangedWeaponsAcc", stacked on top of the race-wide -0.25
     /// baseline (raceframework's rf-orc-negative trait). Only Bulky gets an extra penalty.
     /// Combined worst case (-0.40 off a base of 1.0) stays well clear of where BaseAimingAccuracy's formula degrades as the blended value approaches 0.</summary>
-    public OrcBandTriple RangedAccDelta { get; set; } = new OrcBandTriple { Lean = 0.0, Standard = 0.0, Bulky = -0.15 };
+    public OrcBandTriple RangedAccDelta { get; set; } = new OrcBandTriple
+    {
+        Lean = 0.0,
+        Standard = 0.0,
+        Bulky = 0.0
+    };
 
     /// <summary>Bulky-only delta on "armorWalkSpeedAffectedness" (real vanilla-registered stat,
     /// EntityPlayer.cs:404; already used by dwarf -0.85 / elf-negative +0.8 in traits.json).
@@ -521,20 +462,43 @@ public class RFMechanicsConfig
     /// uses (delta -1.0 would fully cancel armor's walk-speed penalty at GetBlended()==0).</summary>
     public double BulkyArmorWalkSpeedAffectednessDelta { get; set; } = -0.5;
 
-    /// <summary>NOT WIRED -- reserved config surface only. The only consumer of the vanilla
-    /// "jumpHeightMul" stat clamps via MathF.Sqrt(MathF.Max(1f, blended)), so any value below
-    /// 1.0 has zero effect -- a reduction is not achievable through this stat without a Harmony patch on PModuleOnGround.DoApply. Not implemented speculatively.</summary>
-    public double BulkyJumpHeightReduction_UNWIRED { get; set; } = 0.20;
-
     /// <summary>Per-band delta on "jumpHeightMul". Zero deltas preserve vanilla jumping while
     /// retaining the reversible config surface (blended == 1 + sum of source deltas).</summary>
     public OrcBandTriple JumpHeightMulDelta { get; set; } = new OrcBandTriple { Lean = 0.0, Standard = 0.0, Bulky = 0.0 };
 
-    /// <summary>NOT WIRED -- reserved config surface only. "KnockbackResistance" lives on the
-    /// shared per-entity-TYPE EntityProperties object, not a per-player Stats category; setting
-    /// it directly would mutate shared state across every player entity of that type, not just
-    /// orc. "Applies on hit" has the same problem in reverse (no player-outgoing-melee hook found). Both need a Harmony patch design decision, not a speculative build.</summary>
-    public double StandardKnockbackTakenReduction_UNWIRED { get; set; } = 0.30;
+    public bool EnableOrcBiggest { get; set; } = true;
+
+    public double OrcBiggestSize { get; set; } = 1.45;
+
+    public double OrcBiggestMaxHpExtraPoints { get; set; } = 2.0;
+
+    public double OrcBiggestSprintSpeedDelta { get; set; } = -0.05;
+
+    public double OrcBiggestPreyMinVolume { get; set; } = 1.7;
+
+    public string[] OrcBiggestPreyCodes { get; set; } = new string[0];
+
+    public double OrcBiggestKeepOnlineHours { get; set; } = 12.0;
+
+    public double OrcBiggestAbsenceDays { get; set; } = 7.0;
+
+    public bool EnableOrcRendBands { get; set; } = true;
+
+    public double OrcBulkyFadeOnlineHours { get; set; } = 6.0;
+
+    public double OrcBandDropWarnMinutes { get; set; } = 30.0;
+
+    public double OrcBandGrowlProteinMargin { get; set; } = 0.03;
+
+    public double OrcStomachGrowlCooldownSeconds { get; set; } = 300.0;
+
+    public string OrcStomachGrowlSound { get; set; } = "rfmechanics:sounds/orc/stomach-growl-1";
+
+    public double OrcStomachGrowlPitch { get; set; } = 0.8;
+
+    public double OrcStomachGrowlVolume { get; set; } = 1.0;
+
+    public double OrcStomachGrowlRange { get; set; } = 24.0;
 
     // â”€â”€ Burn-to-survive (Orc, Phase 4) â”€â”€
 
@@ -548,17 +512,6 @@ public class RFMechanicsConfig
     /// tunable.</summary>
     public double BurnSlowTickInterval { get; set; } = 6.0;
 
-    /// <summary>DEPRECATED as an activation gate (Phase 2 T3): the locked cubic burn model has no
-    /// activation threshold -- the cubic curve is notionally active at any health below 100%,
-    /// near-zero close to full health, escalating as health drops. No longer read by
-    /// BurnBehavior's trigger check (see BurnActivationHealthFracGap). Left in place so existing
-    /// rfmechanics.json installs don't drop the key, and still shown in /rfthew dump for reference.</summary>
-    public double BurnHealthFraction { get; set; } = 0.25;
-
-    /// <summary>DORMANT: superseded by BurnMaxHealPerSecond/BurnCurveExponent's cubic curve --
-    /// the old flat-rate model healed this many hp/s unconditionally whenever burn was active. No longer read anywhere. Left in place for install compatibility.</summary>
-    public double BurnHealPerSecond { get; set; } = 0.75;
-
     /// <summary>Locked design value: peak heal rate (hp/s) the cubic curve approaches as
     /// healthFrac -&gt; 0 -- heal/s = BurnMaxHealPerSecond * (1-healthFrac)^BurnCurveExponent.</summary>
     public double BurnMaxHealPerSecond { get; set; } = 1.5;
@@ -566,26 +519,31 @@ public class RFMechanicsConfig
     /// <summary>Locked design value: exponent on the cubic burn curve. Also the default for FrenzyCurveExponent (same shape family), though independently configurable.</summary>
     public double BurnCurveExponent { get; set; } = 3.0;
 
-    /// <summary>Thew debt incurred per HP healed while burning (added to BurnDebt, not
-    /// subtracted from Thew directly -- see DebtDrainPerHour). A full vanilla 15-hp bar adds
-    /// BurnThewPerHp * 15 =~ 0.075 Thew of debt.</summary>
-    public double BurnThewPerHp { get; set; } = 0.005;
+    public double BurnProteinPerHp { get; set; } = 0.03;
 
-    /// <summary>Thew floor burn cannot cross. Below this remaining Thew, burn will not
-    /// trigger/continue; vanilla death rules apply untouched from that point.</summary>
-    public double BurnThewFloor { get; set; } = 0.02;
+    public double BurnProteinFloor { get; set; } = 0.02;
 
-    /// <summary>Purely a performance gate, NOT a game-design threshold. The cubic curve is
-    /// notionally active at any healthFrac &lt; 1, but the effect is imperceptible extremely
-    /// close to full health -- registering a fast-tick listener for that is pure waste. Burn's
-    /// fast tick enters/stops when (1-healthFrac) crosses this gap, not a design-relevant threshold.</summary>
-    public double BurnActivationHealthFracGap { get; set; } = 0.02;
+    public double BurnHealthFracStart { get; set; } = 0.5;
 
     /// <summary>Interval, in milliseconds, of the fast game-tick listener registered only while
     /// burn conditions hold (entered/exited on the shared 6s slow tick and immediately on
     /// damage received). Too coarse a listener would make burn feel laggy in combat; this is
     /// deliberately much faster than the 6s Thew/Band cadence, but only runs while burning.</summary>
     public int BurnFastTickMs { get; set; } = 500;
+
+    public bool EnableOrcLowHealthHeal { get; set; } = true;
+
+    public double OrcHealStopFrac { get; set; } = 0.75;
+
+    public double OrcHealSatietyPerHp { get; set; } = 0.03;
+
+    public double OrcHighHealthRegenMul { get; set; } = 0.5;
+
+    public double OrcBloodedRegenHpPerSecond { get; set; } = 0.1;
+
+    public double OrcHealPvpWindowSeconds { get; set; } = 15.0;
+
+    public double OrcHealPvpRateMul { get; set; } = 0.5;
 
     // â”€â”€ Frenzy (Orc) â”€â”€
 
@@ -594,12 +552,7 @@ public class RFMechanicsConfig
 
     /// <summary>satFrac at/above which Frenzy's ramp is zero -- passive, no activation event, just
     /// recomputed from current satFrac every fast tick.</summary>
-    public double FrenzySatietyGate { get; set; } = 0.50;
-
-    /// <summary>Exponent on the Frenzy ramp: curveMult = (1 - satFrac/FrenzySatietyGate)^this,
-    /// zero at FrenzySatietyGate, full at satFrac 0. Same shape family as Burn's curve.</summary>
-    // Legacy prototype curve; use FrenzyResponseExponent for current Frenzy.
-    public double FrenzyCurveExponent { get; set; } = 3.0;
+    public double FrenzySatietyGate { get; set; } = 0.25;
 
     /// <summary>Walkspeed delta (Stats.Set-delta units, matching WalkSpeedDelta's convention) at
     /// the curve's peak (satFrac -&gt; 0), scaled by curveMult at every point below the gate.</summary>
@@ -613,72 +566,106 @@ public class RFMechanicsConfig
     /// threshold (but still under FrenzySatietyGate) the bonus is free.</summary>
     public double FrenzyDebtSatietyThreshold { get; set; } = 0.25;
 
-    /// <summary>DORMANT: retained for installed-config compatibility only. This old real-second
-    /// key must not be interpreted as an hourly rate; use FrenzyDebtPerGameHour instead.</summary>
-    public double FrenzyThewPerSecond { get; set; } = 0.005;
-
-    /// <summary>Debt per in-game hour at the curve's peak below FrenzyDebtSatietyThreshold.
-    /// Matches the old 0.005/real-second peak at 120 real seconds per game hour.</summary>
-    public double FrenzyDebtPerGameHour { get; set; } = 0.60;
+    public double FrenzyProteinPerGameHour { get; set; } = 0.05;
 
     /// <summary>Interval, in milliseconds, of Frenzy's fast game-tick listener, registered
     /// unconditionally in Initialize (Frenzy is passive, no start/stop). Mirrors BurnFastTickMs
     /// by default, independently tunable.</summary>
     public int FrenzyFastTickMs { get; set; } = 500;
 
-    /// <summary>Minimum change in Frenzy's computed walkspeed/jumpHeightMul stat values before
-    /// they're re-written via Stats.Set -- Frenzy recomputes every fast tick (the bonus tracks
-    /// current satFrac continuously), so without a write-avoidance threshold this would spam
-    /// WatchedAttributes dirty/sync on every tick.</summary>
-    // Legacy write threshold; use FrenzyResponseWriteThreshold.
-    public double FrenzyStatWriteThreshold { get; set; } = 0.02;
+    public bool EnableOrcRoar { get; set; } = true;
 
-    // â”€â”€ Orc Wild-Animal Resist (standalone, no Thew/Frenzy dependency) â”€â”€
+    public int OrcRoarTapMs { get; set; } = 400;
 
-    /// <summary>Master toggle for orc damage resistance against wild-animal attackers.
-    /// Deliberately independent of EnableFrenzy/EnableThew -- this exists specifically for an
-    /// orc with no Thew budget, so it must not require either to be on.</summary>
-    public bool EnableOrcWildAnimalResist { get; set; } = true;
+    public double OrcRoarSoundCooldownSeconds { get; set; } = 30.0;
 
-    /// <summary>Health must drop below this fraction remaining (i.e. (1-healthFrac) must
-    /// exceed this gap) before any resist applies. The curve is continuous at this
-    /// threshold (resist is exactly 0 here, not a step) -- see OrcWildAnimalResistPatch.
-    /// TUNING: not locked.</summary>
-    public double OrcWildResistActivationHealthFracGap { get; set; } = 0.5;
+    public double OrcRoarNearRange { get; set; } = 32.0;
 
-    /// <summary>Multiplicative damage-taken reduction against wild-animal attackers at the
-    /// curve's peak (health -&gt; 0). TUNING: new mechanic, no locked number -- chosen,
-    /// flagged for review.</summary>
-    public double OrcWildResistMaxBonus { get; set; } = 0.35;
+    public double OrcRoarFarRange { get; set; } = 300.0;
 
-    /// <summary>Exponent on the resist curve, applied to the normalized post-gate health
-    /// fraction. Matches FrenzyCurveExponent's default, independently tunable.</summary>
-    public double OrcWildResistCurveExponent { get; set; } = 3.0;
+    public double OrcRoarFarPlayDistance { get; set; } = 12.0;
 
-    /// <summary>If true, wearing any of the 3 vanilla armor slots (head/body/legs) disables
-    /// the resist entirely -- binary by slot, not scaled by protection value, so the player
-    /// only has to learn "armor turns this off."</summary>
-    public bool OrcWildResistRequiresNoArmor { get; set; } = true;
+    public double OrcRoarFarMinVolume { get; set; } = 0.25;
+
+    public double[] OrcRoarPitchByStep { get; set; } = new double[4] { 1.0, 0.9, 0.8, 0.7 };
+
+    public double OrcRoarFrenzyCooldownMinutes { get; set; } = 10.0;
+
+    public double OrcRoarFrenzyRange { get; set; } = 24.0;
+
+    public double OrcBiggestRoarFrenzyRange { get; set; } = 48.0;
+
+    public double OrcRoarSatietyCost { get; set; } = 150.0;
+
+    public double OrcRoarFleeRange { get; set; } = 16.0;
+
+    public double OrcRoarFleeMaxVolume { get; set; } = 0.4;
+
+    public double OrcRoarFleeSeconds { get; set; } = 6.0;
+
+    public bool EnableOrcBloodFrenzy { get; set; } = true;
+
+    public double OrcFrenzyBloodRange { get; set; } = 16.0;
+
+    public double OrcOwnBleedSeconds { get; set; } = 13.0;
+
+    public double OrcFrenzyLingerSeconds { get; set; } = 20.0;
+
+    public double OrcFrenzySatietyPerSecond { get; set; } = 3.0;
+
+    public int OrcBloodScanIntervalMs { get; set; } = 2000;
+
+    public double OrcFrenzyBreathRange { get; set; } = 12.0;
+
+    public string OrcFrenzyBreathSound { get; set; } = "game:sounds/creature/bear/growl1";
+
+    public double OrcFrenzyBreathVolume { get; set; } = 0.25;
+
+    public double OrcFrenzyBreathPitch { get; set; } = 0.75;
 
     // The five OrcWildResist settings above are retained only for config compatibility.
     // Their old health-dependent/animal-only patch is retired; none affects this prototype.
     public bool EnableOrcNaturalProtection { get; set; } = true;
-    // Legacy bracing keys below are inert and retained only to preserve old config.
-    // Orc now has passive T2 regardless of clothing or armor.
-    public bool EnableOrcBracing { get; set; } = true;
-    /// <summary>Total horizontal arc, centred on server facing. Sanitized to 20..180 degrees.</summary>
-    public double OrcBraceFrontalArcDegrees { get; set; } = 120;
-    /// <summary>Literal satiety points per real simulation second, additional to ordinary hunger.</summary>
-    public double OrcBraceInitialSatietyPerSecond { get; set; } = 1;
-    public double OrcBraceMaxSatietyPerSecond { get; set; } = 5;
-    /// <summary>Seconds from fully recovered to capped drain under uninterrupted bracing.</summary>
-    public double OrcBraceRampSeconds { get; set; } = 30;
-    /// <summary>Seconds to settle full exertion after release. Reactivation keeps what remains.</summary>
-    public double OrcBraceRecoverySeconds { get; set; } = 60;
-    /// <summary>Release floor as a fraction of actual MaxSaturation; bracing never debits below it.</summary>
-    public double OrcBraceLowFoodFraction { get; set; } = 0.30;
-    /// <summary>Extra food fraction required to start again (32% total by default).</summary>
-    public double OrcBraceRestartFoodMargin { get; set; } = 0.02;
+
+    public bool EnableOrcSkinChestRule { get; set; } = true;
+
+    public double OrcSkinLeanFlat { get; set; } = 0.3;
+
+    public double OrcSkinLeanRelative { get; set; } = 0.4;
+
+    public double OrcSkinStandardFlat { get; set; } = 0.5;
+
+    public double OrcSkinStandardRelative { get; set; } = 0.75;
+
+    public int OrcSkinStandardTier { get; set; } = 1;
+
+    public double OrcSkinBulkyFlat { get; set; } = 0.6;
+
+    public double OrcSkinBulkyRelative { get; set; } = 0.77;
+
+    public int OrcSkinBulkyTier { get; set; } = 2;
+
+    public bool EnableOrcBandVoice { get; set; } = true;
+
+    public double[] OrcVoicePitchOffsetByStep { get; set; } = new double[4] { 0.0, -0.05, -0.1, -0.15 };
+
+    public double[] OrcStepPitchByStep { get; set; } = new double[4] { 1.0, 0.95, 0.9, 0.85 };
+
+    public double[] OrcStepVolumeByStep { get; set; } = new double[4] { 1.0, 1.05, 1.1, 1.15 };
+
+    public bool EnableOrcFists { get; set; } = true;
+
+    public double OrcFistDamageLean { get; set; } = 2.0;
+
+    public double OrcFistDamageStandard { get; set; } = 3.0;
+
+    public double OrcFistDamageBulky { get; set; } = 4.0;
+
+    public double OrcBulkyKnockback { get; set; } = 1.5;
+
+    public string OrcFistHitSound { get; set; } = "game:sounds/thud";
+
+    public double OrcFistHitPitchBulky { get; set; } = 0.75;
 
     // â”€â”€ Darkvision (Goblin) â”€â”€
 
@@ -695,6 +682,92 @@ public class RFMechanicsConfig
     /// `halfgiant` model as a PlayerModelLib ExtraTrait; vanilla HasTrait reads those from the
     /// "extraTraits" watched attribute (CharacterSystem.cs:534), so no model-code lookup is needed.</summary>
     public string HalfGiantTraitCode { get; set; } = "rf-halfgiant-positive";
+
+    public string FrogTraitCode { get; set; } = "rf-amphitari-positive";
+
+    public bool EnableFrogPressureResist { get; set; } = true;
+
+    public int FrogPressureLayerOneMin { get; set; } = 10;
+
+    public int FrogPressureLayerOneMax { get; set; } = 30;
+
+    public double FrogPressureLayerOneMul { get; set; } = 0.25;
+
+    public bool EnableFrogChargedJumps { get; set; } = true;
+
+    public double FrogJumpMinThirst { get; set; } = 150.0;
+
+    public double FrogRunChargeSeconds { get; set; } = 0.7;
+
+    public double FrogRunChargeStartFraction { get; set; } = 0.3;
+
+    public double FrogRunJumpBaseUp { get; set; } = 0.08;
+
+    public double FrogRunJumpUp { get; set; } = 0.2;
+
+    public double FrogRunJumpForward { get; set; } = 0.18;
+
+    public int FrogRunJumpForwardDelayMs { get; set; } = 135;
+
+    public int FrogRunJumpForwardEaseMs { get; set; } = 150;
+
+    public int FrogRunJumpForwardMaxMs { get; set; } = 1000;
+
+    public double FrogCrouchChargeSeconds { get; set; } = 1.4;
+
+    public double FrogCrouchJumpBaseUp { get; set; } = 0.08;
+
+    public double FrogCrouchJumpUp { get; set; } = 0.385;
+
+    public double FrogCrouchJumpForward { get; set; } = 0.385;
+
+    public bool EnableFrogBogStance { get; set; } = true;
+
+    public double FrogBogWalkSpeedDelta { get; set; } = -0.35;
+
+    public double FrogBogSeekingRangeDelta { get; set; } = -0.5;
+
+    public int FrogBogToggleDebounceMs { get; set; } = 200;
+
+    public bool EnableFrogCamouflage { get; set; } = true;
+
+    public double FrogCamouflageMinAlpha { get; set; } = 0.55;
+
+    public double FrogCamouflageFadeSeconds { get; set; } = 10.0;
+
+    public double FrogCamouflageRecoverSeconds { get; set; } = 1.0;
+
+    public double FrogCamouflageTintStrength { get; set; } = 0.6;
+
+    public double FrogCamouflageNametagAlpha { get; set; } = 0.8;
+
+    public bool EnableFrogWading { get; set; } = true;
+
+    public double FrogWadingSpeedFactor { get; set; } = 2.25;
+
+    public double FrogSwimLineAboveFeet { get; set; } = 1.08;
+
+    public bool EnableFrogWadingNoSilt { get; set; } = true;
+
+    public bool EnableFrogWadingCalmsFish { get; set; } = true;
+
+    public bool EnableFrogWaterRefill { get; set; } = true;
+
+    public double FrogWaterRefillSwimRate { get; set; } = 12.5;
+
+    public double FrogWaterRefillWadeRate { get; set; } = 10.0;
+
+    public bool EnableFrogFreshWaterNoHunger { get; set; } = true;
+
+    public double FrogDrinkHydrationMul { get; set; } = 0.5;
+
+    public bool EnableEntitySizeClamp { get; set; } = true;
+
+    public bool EnableModelCodeGuard { get; set; } = true;
+
+    public bool EnableHalfGiantSprintHunger { get; set; } = true;
+
+    public double HalfGiantSprintHungerMultiplier { get; set; } = 2.0;
 
     /// <summary>Master toggle for the Half-Giant's water body (wading, breath, swim-up, wading
     /// speed). False restores vanilla water handling for Half-Giants.</summary>
@@ -716,7 +789,7 @@ public class RFMechanicsConfig
     /// <summary>Multiplies the Half-Giant's walk speed while wading (vanilla divides any walk in
     /// liquid by 2.5). 1.2 on top of the trait's walkspeed +0.25 makes it wade about 1.5x as fast
     /// as a human (Miles, 2026-10-01).</summary>
-    public double HalfGiantWadingSpeedFactor { get; set; } = 1.2;
+    public double HalfGiantWadingSpeedFactor { get; set; } = 1.6;
 
     /// <summary>Client: on a Half-Giant's first-ever third-person view, zoom out HalfGiantCameraZoomOutSteps;
     /// afterwards remember the player's own distance across sessions, which the game does not save
@@ -727,6 +800,8 @@ public class RFMechanicsConfig
 
     public bool EnableHalfGiantReach { get; set; } = true;
     public double HalfGiantPickingRange { get; set; } = 9.45;
+
+    public double HalfGiantPickupVerticalRadius { get; set; } = 2.5;
     public bool EnableHalfGiantQuarry { get; set; } = true;
     public double HalfGiantQuarryMiningSpeed { get; set; } = 2.8;
     public float HalfGiantQuarrySatietyCost { get; set; } = 10f;
@@ -770,6 +845,8 @@ public class RFMechanicsConfig
     public bool EnableHalfGiantRockPull { get; set; } = true;
     // Counted among the four sides and the top: 2 admits edges and corners, but not flat ground or wall faces.
     public int HalfGiantRockPullMinOpenFaces { get; set; } = 2;
+
+    public double HalfGiantRockPullSeconds { get; set; } = 3.0;
     public double HalfGiantRockThrowDamage { get; set; } = 6.0;
     // Knockback strength is Weight × speed × 10, so 0.5 at launch speed is about twice a melee hit's 1.0.
     public double HalfGiantRockThrowWeight { get; set; } = 0.5;
@@ -802,6 +879,184 @@ public class RFMechanicsConfig
 
     public int HalfGiantThrowTuningRevision { get; set; }
 
+    public int HalfGiantWadingRevision { get; set; }
+
+    public int FrogWadingRevision { get; set; }
+
+    public string GnomeTraitCode { get; set; } = "rf-gnome-positive";
+
+    public string[] GnomeCharmItemCodes { get; set; } = new string[1] { "canjewelry:cansimplenecklace-*" };
+
+    public int GnomeNoiseCharmCost { get; set; } = 1;
+
+    public int GnomeFalseWallCharmCost { get; set; } = 5;
+
+    public int GnomeFalseWallMax { get; set; } = 6;
+
+    public bool EnableGnomeFalseWallUnloadedKeep { get; set; } = true;
+
+    public double GnomeCharmFillSeconds { get; set; } = 10.0;
+
+    public double GnomeBurrowCeiling { get; set; } = 1.0;
+
+    public int GnomePropCharmCost { get; set; } = 1;
+
+    public double GnomePropCostSeconds { get; set; } = 10.0;
+
+    public float GnomePropWalkFactor { get; set; } = 0.4f;
+
+    public string[] GnomePropDenyBlocks { get; set; } = Array.Empty<string>();
+
+    public double GnomeBurstWallRange { get; set; } = 8.0;
+
+    public float GnomeBurstBonus { get; set; } = 1f;
+
+    public double GnomeBurstSeconds { get; set; } = 5.0;
+
+    public double GnomeBurstCooldownSeconds { get; set; } = 60.0;
+
+    public double GnomeBurstCallSeenRange { get; set; } = 12.0;
+
+    public double GnomeBurstCallConeDegrees { get; set; } = 30.0;
+
+    public double GnomeTrickCooldownSeconds { get; set; } = 2.0;
+
+    public double GnomeNoiseAimRange { get; set; } = 30.0;
+
+    public bool GnomeNoiseSparkle { get; set; } = true;
+
+    public float GnomeNoiseHearRange { get; set; } = 24f;
+
+    public int GnomeTrickGridHoldMs { get; set; } = 400;
+
+    public bool GnomeChimeEnabled { get; set; } = true;
+
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<GnomeNoiseSound> GnomeNoiseSounds { get; set; } = new List<GnomeNoiseSound>
+    {
+        new GnomeNoiseSound
+        {
+            Name = "footsteps",
+            Assets = new string[3] { "game:sounds/walk/stone1", "game:sounds/walk/stone2", "game:sounds/walk/stone3" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "door",
+            Assets = new string[1] { "game:sounds/block/door" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "chest",
+            Assets = new string[1] { "game:sounds/block/chestopen" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "creak",
+            Assets = new string[4] { "game:sounds/block/creak/woodcreak_1", "game:sounds/block/creak/woodcreak_2", "game:sounds/block/creak/woodcreak_3", "game:sounds/block/creak/woodcreak_4" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "knock",
+            Assets = new string[1] { "rfmechanics:sounds/oresong/knock" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "wolf",
+            Assets = new string[7] { "game:sounds/creature/wolf/howl1", "game:sounds/creature/wolf/howl2", "game:sounds/creature/wolf/howl3", "game:sounds/creature/wolf/howl4", "game:sounds/creature/wolf/howl5", "game:sounds/creature/wolf/howl6", "game:sounds/creature/wolf/howl7" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "bear",
+            Assets = new string[2] { "game:sounds/creature/bear/growl1", "game:sounds/creature/bear/growl2" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "drifter",
+            Assets = new string[4] { "game:sounds/creature/drifter-idle1", "game:sounds/creature/drifter-idle2", "game:sounds/creature/drifter-idle3", "game:sounds/creature/drifter-idle4" }
+        },
+        new GnomeNoiseSound
+        {
+            Name = "gnome",
+            Assets = new string[1] { "rfmechanics:sounds/gnome/gnome-call" }
+        }
+    };
+
+    public string HalflingTraitCode { get; set; } = "rf-halfling-positive";
+
+    public bool EnableHalflingState { get; set; } = true;
+
+    public double HalflingStateTickSeconds { get; set; } = 6.0;
+
+    public double HalflingHungryEnterFraction { get; set; } = 0.25;
+
+    public double HalflingHungryClearFraction { get; set; } = 0.32;
+
+    public double HalflingWellFedLevelFraction { get; set; } = 0.5;
+
+    public double HalflingWellFedClearLevelFraction { get; set; } = 0.44;
+
+    public int HalflingWellFedMinCategories { get; set; } = 4;
+
+    public double HalflingHungryMaxHpExtraPoints { get; set; } = -3.0;
+
+    public double HalflingWellFedMaxHpExtraPoints { get; set; } = 2.0;
+
+    public double HalflingWellFedWarmthBonus { get; set; } = 1.0;
+
+    public double HalflingHungryToxToleranceMul { get; set; } = 0.5;
+
+    public double HalflingFedToxToleranceMul { get; set; } = 0.8;
+
+    public double HalflingWellFedToxToleranceMul { get; set; } = 1.3;
+
+    public double HalflingBarefootWellFedAnimalSeekingRangeDelta { get; set; } = -0.4;
+
+    public double HalflingBarefootWalkSpeedDelta { get; set; } = 0.05;
+
+    public bool EnableHalflingGrowl { get; set; } = true;
+
+    public double HalflingGrowlMinSeconds { get; set; } = 40.0;
+
+    public double HalflingGrowlMaxSeconds { get; set; } = 90.0;
+
+    public double HalflingGrowlRange { get; set; } = 8.0;
+
+    public double HalflingGrowlVolume { get; set; } = 0.6;
+
+    public string HalflingGrowlSound { get; set; } = "game:sounds/weather/lowgrumble";
+
+    public string HalflingGrowlOthersSound { get; set; } = "game:sounds/player/drink1";
+
+    public double HalflingGrowlOthersPitch { get; set; } = 0.65;
+
+    public double HalflingGrowlOthersVolume { get; set; } = 0.5;
+
+    public int[] HalflingMealHours { get; set; } = new int[7] { 7, 9, 11, 13, 16, 19, 21 };
+
+    public bool EnableHalflingLoudFeet { get; set; } = true;
+
+    public double HalflingLoudFeetRange { get; set; } = 16.0;
+
+    public string HalflingLoudFeetSound { get; set; } = "game:sounds/thud";
+
+    public bool EnableHalflingHearthRule { get; set; } = true;
+
+    public int HalflingHearthRadius { get; set; } = 4;
+
+    public double HalflingAwayFromHearthNutritionMul { get; set; } = 0.5;
+
+    public bool EnableHalflingPackedLunch { get; set; } = true;
+
+    public string[] HalflingPackedLunchWraps { get; set; } = new string[2] { "game:cattailtops", "game:papyrustops" };
+
+    public double HalflingPackedLunchPerishMul { get; set; } = 0.5;
+
+    public int HalflingPackedLunchHoldMs { get; set; } = 600;
+
+    public bool EnableHalflingPackedLunchClaimCheck { get; set; } = true;
+
+    public bool EnableHalflingSilentFeet { get; set; } = true;
+
     /// <summary>Miles's 2026-10-07 tuning: 2.0 s full charge, 2.0x power, 1000 ms set-down guard. Replaces
     /// each value only while it still matches its old default, so deliberate custom values survive.</summary>
     internal bool MigrateHalfGiantThrowTuning()
@@ -811,6 +1066,38 @@ public class RFMechanicsConfig
         if (HalfGiantThrowFullChargeSpeedMultiplier == 1.5) HalfGiantThrowFullChargeSpeedMultiplier = 2.0;
         if (HalfGiantAnimalCarryReleaseGuardMilliseconds == 500) HalfGiantAnimalCarryReleaseGuardMilliseconds = 1000;
         HalfGiantThrowTuningRevision = 1;
+        return true;
+    }
+
+    internal bool MigrateHalfGiantWading()
+    {
+        if (HalfGiantWadingRevision >= 1)
+        {
+            return false;
+        }
+        if (HalfGiantWadingSpeedFactor == 1.2)
+        {
+            HalfGiantWadingSpeedFactor = 1.6;
+        }
+        HalfGiantWadingRevision = 1;
+        return true;
+    }
+
+    internal bool MigrateFrogWading()
+    {
+        if (FrogWadingRevision >= 2)
+        {
+            return false;
+        }
+        if (FrogWadingRevision < 1 && FrogWadingSpeedFactor == 1.1)
+        {
+            FrogWadingSpeedFactor = 2.25;
+        }
+        if (FrogWadingRevision < 2 && FrogSwimLineAboveFeet == 1.05)
+        {
+            FrogSwimLineAboveFeet = 1.08;
+        }
+        FrogWadingRevision = 2;
         return true;
     }
 
@@ -851,6 +1138,10 @@ public class RFMechanicsConfig
     /// tedious" -- roughly 2.5x slower across every pick tier).</summary>
     public double GoblinStoneMiningFactor { get; set; } = 0.4;
 
+    public bool EnableGoblinMiningClutterExempt { get; set; } = true;
+
+    public string[] GoblinMiningExemptCodePrefixes { get; set; } = new string[1] { "clutter" };
+
     // â”€â”€ Goblin climbing (Phase G2) â”€â”€
 
     public bool EnableGoblinFreeHandClimbing { get; set; } = true;
@@ -866,10 +1157,18 @@ public class RFMechanicsConfig
     /// EnableGoblinRockClimbing for that. Tree trunks are never gated, matching the Elf.</summary>
     public bool EnableGoblinClamberStance { get; set; } = true;
 
+    public bool EnableGoblinClamberStepDown { get; set; } = true;
+
+    public int GoblinClamberStepDownMinDrop { get; set; } = 2;
+
     /// <summary>Master toggle for Goblin tree climbing (same shared living-trunk classifier as
     /// Elf's TreeClimbingPatch, parallel implementation in GoblinClimbingPatch). Independent of
     /// EnableGoblinRockClimbing.</summary>
     public bool EnableGoblinTreeClimbing { get; set; } = true;
+
+    public bool EnableGoblinDaggerFreeHand { get; set; } = true;
+
+    public bool EnableGoblinTreeClimbStanceOnly { get; set; } = true;
 
     /// <summary>Code.Path prefixes treated as climbable rock/masonry for goblins. Split by
     /// texture roughness, not material: raw rock, worked stone/brick masonry, and ore veins
@@ -877,12 +1176,10 @@ public class RFMechanicsConfig
     /// (gravel/sand) are excluded by not matching any of these, as are non-full-cube shapes
     /// (slabs/stairs/course/grating). Config-driven so a modded rock-alike block can be added
     /// without a code change.</summary>
-    public string[] GoblinRockClimbCodePrefixes { get; set; } = new[]
+    public string[] GoblinRockClimbCodePrefixes { get; set; } = new string[18]
     {
-        "rock-", "crackedrock-", "meteorite-", "stalagsection-",
-        "cobblestone-", "mossycobblestone-", "lichencobblestone-",
-        "stonebricks-", "agedstonebricks-", "crackedstonebricks-", "mossybrick-", "lichenbrick-",
-        "claybricks-", "drystone-", "mudbrick-", "peatbrick", "refractorybricks", "ore-"
+        "rock-", "crackedrock-", "meteorite-", "stalagsection-", "cobblestone-", "mossycobblestone-", "lichencobblestone-", "stonebricks-", "agedstonebricks-", "crackedstonebricks-",
+        "mossystonebricks-", "lichenstonebricks-", "claybricks-", "drystone-", "mudbrick-", "peatbrick", "refractorybricks", "ore-"
     };
 
     /// <summary>Master toggle for Goblin dry-earth climbing. Independent of the rock and tree
@@ -909,6 +1206,22 @@ public class RFMechanicsConfig
     /// reads as immediate. Zero disables the window, which also disables the diagonal scan.</summary>
     public int GoblinCornerGraceTicks { get; set; } = 6;
 
+    public bool EnableGoblinWallLeap { get; set; } = true;
+
+    public double GoblinWallLeapUp { get; set; } = 0.15;
+
+    public double GoblinWallLeapForward { get; set; } = 0.14;
+
+    public double GoblinWallLeapPitchUpRange { get; set; } = 0.05;
+
+    public double GoblinWallLeapMaxPitchDegrees { get; set; } = 45.0;
+
+    public double GoblinWallLeapCooldownSeconds { get; set; } = 3.0;
+
+    public int GoblinWallLeapGripReleaseMs { get; set; } = 400;
+
+    public double GoblinWallLeapStrikeWindowSeconds { get; set; } = 1.0;
+
     /// <summary>One-time repair of rock prefixes that matched no 1.22.6 block.</summary>
     public int GoblinClimbRevision { get; set; }
 
@@ -918,28 +1231,331 @@ public class RFMechanicsConfig
     /// plural refractorybricks, so neither ever matched with the trailing dash).</summary>
     internal bool MigrateGoblinClimb()
     {
-        if (GoblinClimbRevision >= 1) return false;
-        GoblinClimbRevision = 1;
-
-        string[]? prefixes = GoblinRockClimbCodePrefixes;
-        if (prefixes == null) return true;
-
-        bool changed = false;
-        for (int i = 0; i < prefixes.Length; i++)
+        if (GoblinClimbRevision >= 2)
         {
-            string? repaired = prefixes[i] switch
-            {
-                "mossybrick-" => "mossystonebricks",
-                "lichenbrick-" => "lichenstonebricks",
-                "peatbrick-" => "peatbrick",
-                "refractorybrick-" => "refractorybricks",
-                _ => null
-            };
-            if (repaired == null) continue;
-            prefixes[i] = repaired;
-            changed = true;
+            return false;
         }
-        return changed;
+        GoblinClimbRevision = 2;
+        string[] goblinRockClimbCodePrefixes = GoblinRockClimbCodePrefixes;
+        if (goblinRockClimbCodePrefixes == null)
+        {
+            return true;
+        }
+        bool result = false;
+        for (int i = 0; i < goblinRockClimbCodePrefixes.Length; i++)
+        {
+            string text = RepairClimbPrefix(goblinRockClimbCodePrefixes[i]);
+            if (!(text == goblinRockClimbCodePrefixes[i]))
+            {
+                goblinRockClimbCodePrefixes[i] = text;
+                result = true;
+            }
+        }
+        return result;
+    }
+
+    private static string RepairClimbPrefix(string prefix)
+    {
+        switch (prefix)
+        {
+        case "mossybrick-":
+        case "mossystonebricks":
+            return "mossystonebricks-";
+        case "lichenbrick-":
+        case "lichenstonebricks":
+            return "lichenstonebricks-";
+        case "peatbrick-":
+            return "peatbrick";
+        case "refractorybrick-":
+            return "refractorybricks";
+        default:
+            return prefix;
+        }
+    }
+
+    internal bool MigrateGoblinAlwaysDetect()
+    {
+        if (GoblinAlwaysDetectRevision >= 1)
+        {
+            return false;
+        }
+        if (GoblinScoutingContactRevealRange != 2.0)
+        {
+            GoblinAlwaysDetectBlocks = GoblinScoutingContactRevealRange;
+        }
+        GoblinAlwaysDetectRevision = 1;
+        return true;
+    }
+
+    internal bool MigrateGoblinStealth()
+    {
+        bool result = false;
+        if (GoblinStealthRevision < 1)
+        {
+            if (GoblinDarkRangeCrouched == 1.0)
+            {
+                GoblinDarkRangeCrouched = 1.5;
+            }
+            if (GoblinDarkRangeSprinting == 7.0)
+            {
+                GoblinDarkRangeSprinting = 9.0;
+            }
+            if (GoblinScoutingDrifterFamilyCodes != null && GoblinScoutingDrifterFamilyCodes.Length == 3 && GoblinScoutingDrifterFamilyCodes[0] == "drifter" && GoblinScoutingDrifterFamilyCodes[1] == "shiver" && GoblinScoutingDrifterFamilyCodes[2] == "bowtorn")
+            {
+                GoblinScoutingDrifterFamilyCodes = new string[5] { "drifter", "shiver", "bowtorn", "bell", "bellmini" };
+            }
+            GoblinStealthRevision = 1;
+            result = true;
+        }
+        if (GoblinStealthRevision < 2)
+        {
+            if (GoblinRevealSeconds == 8.0)
+            {
+                GoblinRevealSeconds = 30.0;
+            }
+            GoblinStealthRevision = 2;
+            result = true;
+        }
+        if (GoblinStealthRevision < 3)
+        {
+            if (GoblinScoutingSneakSpeedBonus == 0.4)
+            {
+                GoblinScoutingSneakSpeedBonus = 0.0;
+            }
+            if (GoblinScoutingDarknessWalkSpeedBonus == 0.3)
+            {
+                GoblinScoutingDarknessWalkSpeedBonus = 0.0;
+            }
+            GoblinStealthRevision = 3;
+            result = true;
+        }
+        return result;
+    }
+
+    internal bool MigrateGoblinBuild2()
+    {
+        bool result = false;
+        if (GoblinBuild2Revision < 1)
+        {
+            if (GoblinSkitterSeconds == 1.5)
+            {
+                GoblinSkitterSeconds = 3.0;
+            }
+            if (GoblinScatterSeconds == 2.0)
+            {
+                GoblinScatterSeconds = 3.0;
+            }
+            if (GoblinDropStrikeWindowSeconds == 0.5)
+            {
+                GoblinDropStrikeWindowSeconds = 1.0;
+            }
+            if (GoblinSunSizzleVolume == 0.35)
+            {
+                GoblinSunSizzleVolume = 0.15;
+            }
+            GoblinBuild2Revision = 1;
+            result = true;
+        }
+        return result;
+    }
+
+    internal bool MigrateGoblinBuild3()
+    {
+        bool result = false;
+        if (GoblinBuild3Revision < 1)
+        {
+            if (GoblinSunSizzleVolume == 0.15)
+            {
+                GoblinSunSizzleVolume = 0.05;
+            }
+            if (GoblinScavengerRange == 24.0)
+            {
+                GoblinScavengerRange = 12.0;
+            }
+            if (string.Equals(GoblinCoatDripColor, "#E6223014", StringComparison.OrdinalIgnoreCase))
+            {
+                GoblinCoatDripColor = "#E614220E";
+            }
+            if (GoblinCoatDripRate == 3.0)
+            {
+                GoblinCoatDripRate = 1.5;
+            }
+            if (GoblinCoatDripLifeSeconds == 0.9)
+            {
+                GoblinCoatDripLifeSeconds = 0.65;
+            }
+            GoblinBuild3Revision = 1;
+            result = true;
+        }
+        return result;
+    }
+
+    internal bool MigrateGoblinBuild4()
+    {
+        bool result = false;
+        if (GoblinBuild4Revision < 1)
+        {
+            if (GoblinRotFliesSize == 0.035)
+            {
+                GoblinRotFliesSize = 0.15;
+            }
+            if (GoblinScoutingSneakSpeedBonus == 0.0)
+            {
+                GoblinScoutingSneakSpeedBonus = 0.48;
+            }
+            GoblinBuild4Revision = 1;
+            result = true;
+        }
+        return result;
+    }
+
+    internal bool MigrateGoblinBuild6()
+    {
+        bool result = false;
+        if (GoblinBuild6Revision < 1)
+        {
+            if (GoblinNightBuzzRange == 12.0)
+            {
+                GoblinNightBuzzRange = 24.0;
+            }
+            GoblinBuild6Revision = 1;
+            result = true;
+        }
+        return result;
+    }
+
+    internal bool MigrateOrcBuild1()
+    {
+        if (OrcBuild1Revision >= 1)
+        {
+            return false;
+        }
+        if (BandSizes != null)
+        {
+            if (BandSizes.Standard == 1.12)
+            {
+                BandSizes.Standard = 1.15;
+            }
+            if (BandSizes.Bulky == 1.28)
+            {
+                BandSizes.Bulky = 1.3;
+            }
+        }
+        if (HungerRateMult != null)
+        {
+            if (HungerRateMult.Standard == 1.3)
+            {
+                HungerRateMult.Standard = 1.0;
+            }
+            if (HungerRateMult.Bulky == 1.8)
+            {
+                HungerRateMult.Bulky = 1.0;
+            }
+        }
+        if (MaxHpExtraPoints != null && MaxHpExtraPoints.Lean == -1.0)
+        {
+            MaxHpExtraPoints.Lean = 0.0;
+        }
+        if (RangedAccDelta != null && RangedAccDelta.Bulky == -0.15)
+        {
+            RangedAccDelta.Bulky = 0.0;
+        }
+        OrcBuild1Revision = 1;
+        return true;
+    }
+
+    internal bool MigrateOrcBuild2()
+    {
+        if (OrcBuild2Revision >= 1)
+        {
+            return false;
+        }
+        if (OrcFrenzyBreathSound == "feverstonewilds:sounds/direwolf/direwolf-growl")
+        {
+            OrcFrenzyBreathSound = "game:sounds/creature/bear/growl1";
+        }
+        if (OrcStomachGrowlSound == "feverstonewilds:sounds/horse/horseeating")
+        {
+            OrcStomachGrowlSound = "rfmechanics:sounds/orc/stomach-growl-1";
+        }
+        if (HazeBloodedDensity == 1.0)
+        {
+            HazeBloodedDensity = 0.0;
+        }
+        OrcBuild2Revision = 1;
+        return true;
+    }
+
+    internal bool MigrateOrcBuild2Fix()
+    {
+        if (OrcBuild2FixRevision >= 1)
+        {
+            return false;
+        }
+        if (OrcSharedCarcassSeconds == 60.0)
+        {
+            OrcSharedCarcassSeconds = 20.0;
+        }
+        if (OrcBiggestPreyMinVolume == 1.4)
+        {
+            OrcBiggestPreyMinVolume = 2.0;
+        }
+        if (RendStandardMaxVolume == 2.0)
+        {
+            RendStandardMaxVolume = 2.1;
+        }
+        OrcBuild2FixRevision = 1;
+        return true;
+    }
+
+    internal bool MigrateOrcDev10Fix()
+    {
+        if (OrcDev10FixRevision >= 1)
+        {
+            return false;
+        }
+        if (OrcBiggestPreyMinVolume == 2.0)
+        {
+            OrcBiggestPreyMinVolume = 1.7;
+        }
+        if (OrcBiggestPreyCodes != null && OrcBiggestPreyCodes.Length == 1 && OrcBiggestPreyCodes[0] == "game:bear-*")
+        {
+            OrcBiggestPreyCodes = new string[0];
+        }
+        OrcDev10FixRevision = 1;
+        return true;
+    }
+
+    internal bool MigrateGoblinPanStart()
+    {
+        if (GoblinPanStartRevision >= 1)
+        {
+            return false;
+        }
+        RaceStartLevelRow[] array = RaceStartLevels ?? new RaceStartLevelRow[0];
+        bool flag = false;
+        RaceStartLevelRow[] array2 = array;
+        foreach (RaceStartLevelRow raceStartLevelRow in array2)
+        {
+            if (raceStartLevelRow != null && string.Equals(raceStartLevelRow.Race, "Goblin", StringComparison.OrdinalIgnoreCase) && string.Equals(raceStartLevelRow.Domain, "PAN", StringComparison.OrdinalIgnoreCase))
+            {
+                flag = true;
+            }
+        }
+        if (!flag)
+        {
+            RaceStartLevelRow[] array3 = new RaceStartLevelRow[array.Length + 1];
+            Array.Copy(array, array3, array.Length);
+            array3[array.Length] = new RaceStartLevelRow
+            {
+                Race = "Goblin",
+                Domain = "PAN",
+                Level = 5
+            };
+            RaceStartLevels = array3;
+        }
+        GoblinPanStartRevision = 1;
+        return true;
     }
 
     // â”€â”€ Goblin tunnel speed (Phase G2) â”€â”€
@@ -958,13 +1574,31 @@ public class RFMechanicsConfig
     /// per-tick sync writes.</summary>
     public double GoblinTunnelStatWriteThreshold { get; set; } = 0.02;
 
+    public bool EnableGoblinDodgeRaceGate { get; set; } = true;
+
+    public string[] GoblinDodgeRaces { get; set; } = new string[2] { "goblin", "elf" };
+
+    public string[] GoblinDaggerCodes { get; set; } = new string[5] { "tag:dagger", "tool:Knife", "igniscustomstuff:bf-dagger-", "weaponpacka:spikedagger-", "weaponpacka:harvestknife-" };
+
     // â”€â”€ Goblin scouting (local trial) â”€â”€
 
     public bool EnableGoblinScouting { get; set; } = true;
 
-    public string[] GoblinScoutingDrifterFamilyCodes { get; set; } = new[] { "drifter", "shiver", "bowtorn" };
+    public string[] GoblinScoutingDrifterFamilyCodes { get; set; } = new string[5] { "drifter", "shiver", "bowtorn", "bell", "bellmini" };
+
+    public string[] GoblinScoutingRangedRotFamilyCodes { get; set; } = new string[1] { "bowtorn" };
 
     public string[] GoblinScoutingAnimalFamilyCodes { get; set; } = new[] { "bear", "hyena", "wolf" };
+
+    public bool EnableGoblinSmallAnimalsFightBack { get; set; } = true;
+
+    public string[] GoblinSmallAnimalCodes { get; set; } = new string[5] { "game:fox-*-adult-*", "game:raccoon-*-adult-*", "viverridae:viverridae-adult-*", "viverridae:nandiniidae-adult-*", "thylacinidae:dasyuridae-adult-*" };
+
+    public string[] GoblinSmallAnimalRaces { get; set; } = new string[1] { "Goblin" };
+
+    public double GoblinSmallAnimalChanceFactor { get; set; } = 1.5;
+
+    public double GoblinSmallAnimalChanceCap { get; set; } = 0.95;
 
     public int GoblinScoutingMaxAmbientLight { get; set; } = 4;
 
@@ -975,9 +1609,29 @@ public class RFMechanicsConfig
     public double GoblinScoutingSprintingFactor { get; set; } = 0.50;
     public double GoblinScoutingAnimalFactor { get; set; } = 0.70;
 
-    public double GoblinScoutingSneakSpeedBonus { get; set; } = 0.40;
+    public double GoblinDarkRangeCrouched { get; set; } = 1.5;
 
-    public double GoblinScoutingDarknessWalkSpeedBonus { get; set; } = 0.30;
+    public double GoblinDarkRangeEmptyHandClimb { get; set; } = 3.0;
+
+    public double GoblinDarkRangeStanding { get; set; } = 5.0;
+
+    public double GoblinDarkRangeSprinting { get; set; } = 9.0;
+
+    public double GoblinDarkRangeRangedCrouched { get; set; } = 2.0;
+
+    public double GoblinDarkRangeRangedEmptyHandClimb { get; set; } = 4.0;
+
+    public double GoblinDarkRangeRangedStanding { get; set; } = 8.0;
+
+    public double GoblinDarkRangeRangedSprinting { get; set; } = 20.0;
+
+    public double GoblinScoutingSneakSpeedBonus { get; set; } = 0.48;
+
+    public double GoblinScoutingDarknessWalkSpeedBonus { get; set; }
+
+    public bool EnableGoblinDarkCrawl { get; set; } = true;
+
+    public double GoblinDarkCrawlSpeedFactor { get; set; } = 1.5;
 
     public double GoblinScoutingMovementTickInterval { get; set; } = 0.25;
     public double GoblinScoutingStatWriteThreshold { get; set; } = 0.02;
@@ -985,6 +1639,83 @@ public class RFMechanicsConfig
     // Contact detection remains neutral to avoid hostility resets during close combat.
     public double GoblinScoutingContactRevealRange { get; set; } = 2.0;
 
+    public double GoblinRevealSeconds { get; set; } = 30.0;
+
+    public double GoblinSightRevealSeconds { get; set; } = 8.0;
+
+    public bool EnableGoblinScatter { get; set; } = true;
+
+    public double GoblinScatterSelfSpeedBonus { get; set; } = 0.3;
+
+    public double GoblinScatterAllySpeedBonus { get; set; } = 0.15;
+
+    public double GoblinScatterSeconds { get; set; } = 3.0;
+
+    public double GoblinScatterAllyRange { get; set; } = 8.0;
+
+    public bool EnableGoblinDarkReveal { get; set; } = true;
+
+    public double GoblinDarkRevealSeconds { get; set; } = 15.0;
+
+    public bool EnableGoblinNest { get; set; } = true;
+
+    public int GoblinNestClutterCount { get; set; } = 6;
+
+    public int GoblinNestRadius { get; set; } = 8;
+
+    public string[] GoblinNestBlindCodes { get; set; } = new string[3] { "drifter", "shiver", "bowtorn" };
+
+    public bool EnableGoblinNestDropsChase { get; set; } = true;
+
+    public bool EnableGoblinPlacedClutterNest { get; set; } = true;
+
+    public double GoblinNestFlySpeedFactor { get; set; } = 0.35;
+
+    public double GoblinNestFlyHeight { get; set; } = 0.15;
+
+    public bool EnableGoblinSkitter { get; set; } = true;
+
+    public double GoblinSkitterSpeedBonus { get; set; } = 0.3;
+
+    public double GoblinSkitterSeconds { get; set; } = 3.0;
+
+    public double GoblinSkitterCooldownSeconds { get; set; } = 10.0;
+
+    public bool GoblinSkitterAttackersOnly { get; set; } = true;
+
+    public double GoblinMaxStealth { get; set; } = 0.95;
+
+    public double GoblinAlwaysDetectBlocks { get; set; } = 1.5;
+
+    public int GoblinAlwaysDetectRevision { get; set; }
+
+    public double GoblinRotSmellRangeFactor { get; set; } = 0.5;
+
+    public int GoblinStealthRevision { get; set; }
+
+    public int GoblinBuild2Revision { get; set; }
+
+    public int GoblinBuild3Revision { get; set; }
+
+    public int GoblinBuild4Revision { get; set; }
+
+    public int GoblinBuild6Revision { get; set; }
+
+    public int OrcBuild1Revision { get; set; }
+
+    public bool EnableOrcBloodedFear { get; set; } = true;
+
+    public double OrcBloodedFleeRangeMul { get; set; } = 1.5;
+
+    public double OrcBloodedBearFleeChance { get; set; } = 0.5;
+
+    public int OrcBuild2Revision { get; set; }
+
+    public int OrcBuild2FixRevision { get; set; }
+
+    public int OrcDev10FixRevision { get; set; }
+
+    public int GoblinPanStartRevision { get; set; }
 
     /// <summary>DORMANT: GoblinSpitPackingPatch is re-homed to src/BugRace/ and its Harmony
     /// attributes are commented out, so this flag currently has no effect. Left in place so
@@ -1021,35 +1752,100 @@ public class RFMechanicsConfig
 
     internal bool MigrateGoblinAura()
     {
-        if (GoblinAuraRevision >= 3) return false;
+        if (GoblinAuraRevision >= 4)
+        {
+            return false;
+        }
         if (GoblinAuraRevision < 1)
         {
-            if (GoblinRotAuraRadiusMin == 4) GoblinRotAuraRadiusMin = 1;
-            if (GoblinRotFliesCountMin == 10) GoblinRotFliesCountMin = 12;
-            if (GoblinRotFliesCountMax == 150) GoblinRotFliesCountMax = 64;
-            if (GoblinRotFliesSize == 0.08) GoblinRotFliesSize = 0.09;
-            if (GoblinRotFliesLagSeconds == 2.0) GoblinRotFliesLagSeconds = 0.65;
-            if (GoblinSpitFliesSize == 0.075 || GoblinSpitFliesSize == 0.15) GoblinSpitFliesSize = 0.12;
-            if (GoblinSpitFliesRadius == 4.5) GoblinSpitFliesRadius = 0.8;
-            if (GoblinSpitFliesRetargetSeconds == 0.3 || GoblinSpitFliesRetargetSeconds == 2.0) GoblinSpitFliesRetargetSeconds = 1.8;
+            if (GoblinRotAuraRadiusMin == 4)
+            {
+                GoblinRotAuraRadiusMin = 1;
+            }
+            if (GoblinRotFliesCountMin == 10)
+            {
+                GoblinRotFliesCountMin = 12;
+            }
+            if (GoblinRotFliesCountMax == 150)
+            {
+                GoblinRotFliesCountMax = 64;
+            }
+            if (GoblinRotFliesSize == 0.08)
+            {
+                GoblinRotFliesSize = 0.09;
+            }
+            if (GoblinRotFliesLagSeconds == 2.0)
+            {
+                GoblinRotFliesLagSeconds = 0.65;
+            }
+            if (GoblinSpitFliesSize == 0.075 || GoblinSpitFliesSize == 0.15)
+            {
+                GoblinSpitFliesSize = 0.12;
+            }
+            if (GoblinSpitFliesRadius == 4.5)
+            {
+                GoblinSpitFliesRadius = 0.8;
+            }
+            if (GoblinSpitFliesRetargetSeconds == 0.3 || GoblinSpitFliesRetargetSeconds == 2.0)
+            {
+                GoblinSpitFliesRetargetSeconds = 1.8;
+            }
         }
-        // Apply the playtest size/drift correction to known defaults only.
         if (GoblinAuraRevision < 2)
         {
-            if (GoblinRotFliesSize == 0.09) GoblinRotFliesSize = 0.035;
-            if (GoblinSpitFliesSize == 0.12) GoblinSpitFliesSize = 0.045;
-            if (GoblinRotFliesSpeed == 0.65) GoblinRotFliesSpeed = 0.12;
+            if (GoblinRotFliesSize == 0.09)
+            {
+                GoblinRotFliesSize = 0.035;
+            }
+            if (GoblinSpitFliesSize == 0.12)
+            {
+                GoblinSpitFliesSize = 0.045;
+            }
+            if (GoblinRotFliesSpeed == 0.65)
+            {
+                GoblinRotFliesSpeed = 0.12;
+            }
         }
-        if (GoblinSpitFliesSize == 0.045) GoblinSpitFliesSize = 0.06;
-        if (GoblinSpitFliesRadius == 0.8) GoblinSpitFliesRadius = 1.1;
-        if (GoblinSpitFliesRetargetSeconds == 1.8) GoblinSpitFliesRetargetSeconds = 0.6;
-        GoblinAuraRevision = 3;
+        if (GoblinAuraRevision < 3)
+        {
+            if (GoblinSpitFliesSize == 0.045)
+            {
+                GoblinSpitFliesSize = 0.06;
+            }
+            if (GoblinSpitFliesRadius == 0.8)
+            {
+                GoblinSpitFliesRadius = 1.1;
+            }
+            if (GoblinSpitFliesRetargetSeconds == 1.8)
+            {
+                GoblinSpitFliesRetargetSeconds = 0.6;
+            }
+        }
+        if (GoblinRotAuraRadiusMax == 15)
+        {
+            GoblinRotAuraRadiusMax = 8;
+        }
+        GoblinAuraRevision = 4;
+        return true;
+    }
+
+    internal bool MigrateChunkScar()
+    {
+        if (ChunkScarRevision >= 1)
+        {
+            return false;
+        }
+        if (ChunkScarTrackingEnabled)
+        {
+            ChunkScarTrackingEnabled = false;
+        }
+        ChunkScarRevision = 1;
         return true;
     }
 
     /// <summary>Horizontal radius ceiling -- the wide/rot-fed end of Task 4's range, and the
     /// approved sweep-cost cap (~6,700 positions/sweep at the matching VerticalHalfExtent).</summary>
-    public int GoblinRotAuraRadiusMax { get; set; } = 15;
+    public int GoblinRotAuraRadiusMax { get; set; } = 8;
 
     /// <summary>Vertical clamp (+/-V) on the sweep, keeping it a flattened cylinder rather than
     /// a full cube -- most of the horizontal reach without the Y-axis cost.</summary>
@@ -1057,13 +1853,6 @@ public class RFMechanicsConfig
 
     /// <summary>Potency ceiling. Wide radii retain the historical 16/radius-squared scaling; narrow radii are capped.</summary>
     public double GoblinRotAuraIntensityAtMinRadius { get; set; } = 1.0;
-
-    /// <summary>DEPRECATED: replaced by GoblinRotAuraRateMultiplier. This was an absolute
-    /// in-game-hours-per-sweep constant applied identically regardless of an item's own
-    /// transitionHours, producing a ~150x spread between how many aura-multiples short- and
-    /// long-lived foods effectively received. No longer read anywhere; left in place so existing
-    /// rfmechanics.json installs don't get a stale value silently dropped. See GoblinRotAuraBehavior.AccelerateSlots for the replacement.</summary>
-    public double GoblinRotAuraBaseDeltaHoursPerSweep { get; set; } = 0.5;
 
     /// <summary>The aura advances spoilage at this multiple of the item's own normal (vanilla,
     /// unaided) rate -- e.g. 3.0 reaches the hold ceiling about 3x faster than sitting untouched.
@@ -1109,8 +1898,133 @@ public class RFMechanicsConfig
     /// that crop's growth check.</summary>
     public double CropStuntMinStrength { get; set; } = 0.15;
 
-    /// <summary>Legacy setting retained for config compatibility. DietSetup intake no longer controls the aura.</summary>
-    public double GoblinRotAuraIntakeHalfLifeHours { get; set; } = 48.0;
+    public bool EnableGoblinSunDecay { get; set; } = true;
+
+    public bool EnableGoblinSunSizzle { get; set; } = true;
+
+    public bool EnableGoblinScavengerSense { get; set; } = true;
+
+    public double GoblinSunProbeSeconds { get; set; } = 2.0;
+
+    public double GoblinSunDecayFactor { get; set; } = 4.0;
+
+    public double GoblinSunSizzleAfterSeconds { get; set; } = 60.0;
+
+    public double GoblinSunSizzleRange { get; set; } = 6.0;
+
+    public double GoblinSunSizzleVolume { get; set; } = 0.05;
+
+    public double GoblinFlyStepDownSeconds { get; set; } = 0.5;
+
+    public string GoblinSunSizzleSound { get; set; } = "game:sounds/environment/fire";
+
+    public string GoblinSunSizzleSpitSound { get; set; } = "game:sounds/sizzle";
+
+    public double GoblinSunSizzleSpitMinSeconds { get; set; } = 4.0;
+
+    public double GoblinSunSizzleSpitMaxSeconds { get; set; } = 9.0;
+
+    public double GoblinSunSizzleSpitPitchMin { get; set; } = 0.8;
+
+    public double GoblinSunSizzleSpitPitchMax { get; set; } = 1.2;
+
+    public double GoblinSunSizzleBedVolume { get; set; }
+
+    public bool EnableGoblinSunSpitLoss { get; set; } = true;
+
+    public double GoblinSunSpitLossSeconds { get; set; } = 30.0;
+
+    public bool EnableGoblinSunSteam { get; set; } = true;
+
+    public double GoblinSunSteamFaintPerSecond { get; set; } = 2.0;
+
+    public double GoblinSunSteamSizzlePerSecond { get; set; } = 8.0;
+
+    public double GoblinSunSteamSize { get; set; } = 0.2;
+
+    public double GoblinSunSteamAlpha { get; set; } = 60.0;
+
+    public double GoblinSunSteamSizzleSize { get; set; } = 0.28;
+
+    public double GoblinSunSteamSizzleAlpha { get; set; } = 110.0;
+
+    public double GoblinScavengerRange { get; set; } = 12.0;
+
+    public int GoblinScavengerVerticalRange { get; set; } = 6;
+
+    public double GoblinScavengerSearchSeconds { get; set; } = 2.0;
+
+    public double GoblinScavengerStillSeconds { get; set; } = 2.0;
+
+    public double GoblinScavengerLeanBlocks { get; set; } = 0.6;
+
+    public bool EnableGoblinScavengerStagger { get; set; } = true;
+
+    public int GoblinScavengerBlocksPerSearch { get; set; } = 2400;
+
+    public double GoblinScavengerReanchorBlocks { get; set; } = 4.0;
+
+    public double GoblinScavengerLeanMinStrength { get; set; } = 0.25;
+
+    public bool EnableGoblinScavengerGather { get; set; } = true;
+
+    public double GoblinScavengerGatherBlocks { get; set; } = 3.0;
+
+    public double GoblinScavengerGatherFraction { get; set; } = 0.3;
+
+    public bool EnableGoblinGnaw { get; set; } = true;
+
+    public double GoblinGnawHoldSeconds { get; set; } = 2.0;
+
+    public double GoblinGnawReach { get; set; } = 3.0;
+
+    public double GoblinGnawMaxVolume { get; set; } = 0.35;
+
+    public double GoblinGnawBoneNoPickupSeconds { get; set; } = 3.0;
+
+    public double GoblinGnawSatiety { get; set; } = 120.0;
+
+    public double GoblinGnawAgeBonusPerHour { get; set; } = 1.5;
+
+    public double GoblinGnawAgeBonusCap { get; set; } = 120.0;
+
+    public string GoblinGnawSound { get; set; } = "game:sounds/player/eat_crunchy";
+
+    public bool EnableGoblinGnawBones { get; set; } = true;
+
+    public bool EnableGoblinPanicRun { get; set; } = true;
+
+    public double GoblinPanicPollSeconds { get; set; } = 0.5;
+
+    public double GoblinPanicScanBlocks { get; set; } = 24.0;
+
+    public double GoblinPanicSpeedGain { get; set; } = 0.18;
+
+    public double GoblinPanicSeconds { get; set; } = 15.0;
+
+    public double GoblinPanicProvokedSeconds { get; set; } = 30.0;
+
+    public double GoblinPanicCooldownSeconds { get; set; } = 60.0;
+
+    public bool EnableGoblinNightBuzz { get; set; } = true;
+
+    public double GoblinNightBuzzRange { get; set; } = 24.0;
+
+    public double GoblinNightBuzzNearVolume { get; set; } = 0.2;
+
+    public double GoblinNightBuzzNearBlocks { get; set; } = 2.0;
+
+    public double GoblinNightBuzzEdgeVolume { get; set; } = 0.05;
+
+    public double GoblinNightBuzzPitch { get; set; } = 1.2;
+
+    public int GoblinNightBuzzMaxTargets { get; set; } = 3;
+
+    public string GoblinNightBuzzSound { get; set; } = "game:sounds/creature/beemob";
+
+    public double GoblinNightBuzzRefreshSeconds { get; set; } = 2.0;
+
+    public double GoblinNightBuzzReferenceDistance { get; set; } = 6.0;
 
     /// <summary>Master toggle for letting goblins eat game:rot (grants it a minimal
     /// FoodNutritionProperties via GoblinRotEdiblePatch; vanilla and every other player still
@@ -1121,6 +2035,46 @@ public class RFMechanicsConfig
     /// raw-redmeat grant (30, see dietsetup grants.json) -- this is a survival-floor mechanic,
     /// not a food source.</summary>
     public float GoblinRotEdibleSatiety { get; set; } = 3.0f;
+
+    public bool EnableGoblinMushrooms { get; set; } = true;
+
+    public double GoblinMushroomBurstSeconds { get; set; } = 20.0;
+
+    public double GoblinMushroomHangoverSeconds { get; set; } = 60.0;
+
+    public double GoblinMushroomBurstSpeed { get; set; } = 0.3;
+
+    public double GoblinMushroomHangoverSpeed { get; set; } = -0.15;
+
+    public double GoblinMushroomShakeStrength { get; set; } = 0.12;
+
+    public double GoblinMushroomAimSwayMultiplier { get; set; } = 2.0;
+
+    public double GoblinMushroomDullAlpha { get; set; } = 0.3;
+
+    public bool EnableGoblinMushroomDullShader { get; set; } = true;
+
+    public double GoblinMushroomDullFadeInSeconds { get; set; } = 2.0;
+
+    public double GoblinMushroomDullFadeOutSeconds { get; set; } = 3.0;
+
+    public bool EnableGoblinRegen { get; set; } = true;
+
+    public int GoblinRegenSunLight { get; set; } = 8;
+
+    public int GoblinRegenDarkMaxLight { get; set; } = 4;
+
+    public double GoblinRegenSunMultiplier { get; set; } = 0.5;
+
+    public double GoblinRegenLampMultiplier { get; set; } = 1.0;
+
+    public double GoblinRegenDarkMultiplier { get; set; } = 2.0;
+
+    public double GoblinRegenRotFactor { get; set; } = 0.5;
+
+    public bool EnableGoblinAuraLevelBonuses { get; set; } = true;
+
+    public bool EnableGoblinSharedSmell { get; set; } = true;
 
     // â”€â”€ Goblin spit charges (rot repair) â”€â”€
 
@@ -1149,6 +2103,58 @@ public class RFMechanicsConfig
     /// single load; lowering the global cap to close that gap would cost the other six blocks room instead.</summary>
     public double SpitRepairGain { get; set; } = 0.125;
 
+    public bool EnableGoblinSpitKeyPacket { get; set; } = true;
+
+    public bool EnableGoblinWeaponCoat { get; set; } = true;
+
+    public int GoblinCoatHits { get; set; } = 5;
+
+    public bool EnableGoblinBladeClean { get; set; } = true;
+
+    public int GoblinBladeCleanCooldownMs { get; set; } = 500;
+
+    public int GoblinBladeCleanPuffCount { get; set; } = 10;
+
+    public int[] GoblinBladeCleanPuffColorRgb { get; set; } = new int[3] { 45, 50, 20 };
+
+    public bool GoblinCoatTopUp { get; set; }
+
+    public bool EnableGoblinThrownCoat { get; set; } = true;
+
+    public bool EnableGoblinCoatOffhandCue { get; set; } = true;
+
+    public double GoblinCoatDripRate { get; set; } = 1.5;
+
+    public int[] GoblinCoatDripColorRgb { get; set; } = new int[3] { 120, 150, 40 };
+
+    public double GoblinCoatDripLifeSeconds { get; set; } = 0.65;
+
+    public bool EnableGoblinRotFlyCue { get; set; } = true;
+
+    public double GoblinRotFlySizeMin { get; set; } = 0.06;
+
+    public double GoblinRotFlySizeMax { get; set; } = 0.084;
+
+    public bool EnableGoblinCoatDrip { get; set; } = true;
+
+    public string GoblinCoatDripColor { get; set; } = "#E614220E";
+
+    public double GoblinCoatDripSizeBlocks { get; set; } = 0.045;
+
+    public double GoblinCoatDripBurstChance { get; set; } = 0.25;
+
+    public double GoblinCoatDripBurstGapSeconds { get; set; } = 0.12;
+
+    public double GoblinCoatDripBladeStart { get; set; } = 0.25;
+
+    public double GoblinCoatDripBladeBlocks { get; set; } = 0.7;
+
+    public float[] GoblinCoatDripFpStart { get; set; } = new float[3] { 0.22f, -0.22f, 0.5f };
+
+    public float[] GoblinCoatDripFpEnd { get; set; } = new float[3] { 0.16f, 0.05f, 0.75f };
+
+    public bool GoblinCoatDripFpTipOnly { get; set; } = true;
+
     // â”€â”€ Goblin rot flies (Phase G4) â”€â”€
 
     /// <summary>Enable the ambient voxel fly population. Does not disable aura consumption or gameplay effects.</summary>
@@ -1172,28 +2178,15 @@ public class RFMechanicsConfig
     /// <summary>Ambient fly target at maximum aura level, before camera/distance/global budget culling.</summary>
     public int GoblinRotFliesCountMax { get; set; } = 64;
 
-    /// <summary>Legacy particle floor retained for config compatibility. Current presence follows the server aura snapshot.</summary>
-    public double GoblinRotFliesFloor { get; set; } = 0.02;
-
     /// <summary>Voxel aura fly body width in blocks, close to More Bugs' ordinary fly scale.</summary>
-    public double GoblinRotFliesSize { get; set; } = 0.035;
+    public double GoblinRotFliesSize { get; set; } = 0.15;
 
     /// <summary>Independent world-space drift in blocks/second; no inherited player velocity.</summary>
     public double GoblinRotFliesSpeed { get; set; } = 0.12;
     public double GoblinRotFliesOpacityMin { get; set; } = 0.2;
     public double GoblinRotFliesOpacityMax { get; set; } = 0.65;
-    /// <summary>Legacy orbit/centroid settings, unused by world-space flies.</summary>
-    public double GoblinRotFliesTurnSeconds { get; set; } = 1.8;
-    /// <summary>Legacy following-distance setting, unused by world-space flies.</summary>
-    public double GoblinRotFliesMaxTrailBlocks { get; set; } = 1.5;
     public double GoblinRotFliesCameraClearance { get; set; } = 0.8;
     public int GoblinRotFliesRenderCap { get; set; } = 256;
-
-    /// <summary>Legacy particle breathing period, unused by the persistent voxel renderer.</summary>
-    public double GoblinRotFliesBreathPeriod { get; set; } = 20.0;
-
-    /// <summary>Legacy particle breathing amplitude, unused by the persistent voxel renderer.</summary>
-    public double GoblinRotFliesBreathAmplitude { get; set; } = 0.10;
 
     /// <summary>Legacy following time constant, unused by world-space flies.</summary>
     public double GoblinRotFliesLagSeconds { get; set; } = 0.65;
@@ -1214,17 +2207,63 @@ public class RFMechanicsConfig
     /// <summary>Close-body flight target radius, independent of the aura radius.</summary>
     public double GoblinSpitFliesRadius { get; set; } = 1.1;
 
+    public bool EnableGoblinHaze { get; set; } = true;
+
+    public double GoblinHazePerSquareBlock { get; set; } = 1.2;
+
+    public int GoblinHazeMaxCount { get; set; } = 256;
+
+    public double GoblinHazeSize { get; set; } = 0.035;
+
+    public double GoblinHazeDriftSpeed { get; set; } = 0.12;
+
     /// <summary>Maximum charge-fly vertical range, also limited by the actual goblin body height.</summary>
     public double GoblinSpitFliesVerticalExtent { get; set; } = 0.45;
 
     /// <summary>Average interval between independent charge-fly course changes.</summary>
     public double GoblinSpitFliesRetargetSeconds { get; set; } = 0.6;
 
-    /// <summary>Legacy separate charge-cloud lag, unused by world-space flies.</summary>
-    public double GoblinSpitFliesLagSeconds { get; set; } = 1.0;
+    public bool EnableGoblinFester { get; set; } = true;
 
-    /// <summary>Legacy setting: charge flies no longer fade in/out.</summary>
-    public double GoblinSpitFliesFadeSeconds { get; set; } = 0.4;
+    public double GoblinFesterSeconds { get; set; } = 60.0;
+
+    public double GoblinFesterHealFactor { get; set; } = 0.5;
+
+    public double GoblinFesterDropStrikeSeconds { get; set; } = 120.0;
+
+    public bool EnableGoblinFesterSlow { get; set; } = true;
+
+    public double GoblinFesterSlowFactor { get; set; } = 0.7;
+
+    public bool EnableGoblinFesterCue { get; set; } = true;
+
+    public int GoblinFesterFlyCount { get; set; } = 14;
+
+    public double GoblinFesterSwarmScale { get; set; } = 1.6;
+
+    public double GoblinFesterFlyRange { get; set; } = 16.0;
+
+    public double GoblinFesterFlySize { get; set; } = 0.12;
+
+    public double GoblinFesterBuzzRange { get; set; } = 6.0;
+
+    public double GoblinFesterBuzzVolume { get; set; } = 0.08;
+
+    public string GoblinFesterBuzzSound { get; set; } = "game:sounds/creature/beemob";
+
+    public double GoblinFesterBuzzPitch { get; set; } = 1.8;
+
+    public double GoblinFesterBuzzReferenceDistance { get; set; } = 2.0;
+
+    public bool EnableGoblinDropStrike { get; set; } = true;
+
+    public double GoblinDropStrikeBonus { get; set; } = 0.5;
+
+    public double GoblinDropStrikeMinFallBlocks { get; set; } = 3.0;
+
+    public double GoblinDropStrikeWindowSeconds { get; set; } = 1.0;
+
+    public bool EnableGoblinDropStrikeInAir { get; set; } = true;
 
     // â”€â”€ Elf leaf gathering (Phase G2) â”€â”€
 
@@ -1234,6 +2273,286 @@ public class RFMechanicsConfig
     /// branchy-leaves ingredient-sourcing gap (see notes/goblin-phase-g1-as-built.md).</summary>
     public bool EnableElfLeafGathering { get; set; } = true;
 
+    public int ElfWoodHarvestMinTreeBlocks { get; set; } = 8;
+
+    public double ElfWoodHarvestTreeDays { get; set; } = 2.0;
+
+    public int ElfWoodHarvestChunkBudget { get; set; } = 6;
+
+    public double ElfWoodHarvestChunkRecoverDays { get; set; } = 1.5;
+
+    public bool ElfWoodHarvestWinterPause { get; set; }
+
+    public bool EnableElfCalm { get; set; } = true;
+
+    public double ElfCalmBreakSeconds { get; set; } = 300.0;
+
+    public double ElfCalmShareRadius { get; set; } = 8.0;
+
+    public double ElfCalmShareValue { get; set; } = -0.6;
+
+    public bool EnableElfCalmSitting { get; set; } = true;
+
+    public double ElfCalmSittingRange { get; set; } = 1.0;
+
+    public string[] ElfCalmIgnoredBy { get; set; } = new string[16]
+    {
+        "game:drifter-*", "game:bowtorn-*", "game:shiver-*", "game:bell-*", "game:bellmini-*", "game:locust-*", "game:eidolon*", "game:erel-*", "feverstonewilds:golem-*", "draconis:dragon-*",
+        "draconis:wyvern-*", "draconis:drake-*", "draconisrhinocroma:dragon-*", "dragonology:wyvern-*", "dragonology:stormwingwyvern-*", "fantasycreatures:dragon*"
+    };
+
+    public bool EnableElfCalmFleeStop { get; set; } = true;
+
+    public double ElfCalmFleeStopMargin { get; set; } = 2.0;
+
+    public bool EnableElfTreeSong { get; set; } = true;
+
+    public double ElfSongSeconds { get; set; } = 10.0;
+
+    public double ElfSongSpringFactor { get; set; } = 0.75;
+
+    public double ElfSongSummerFactor { get; set; } = 1.0;
+
+    public double ElfSongAutumnFactor { get; set; } = 1.0;
+
+    public double ElfSongWinterFactor { get; set; } = 1.5;
+
+    public bool ElfSongStanceOnly { get; set; } = true;
+
+    public bool EnableElfSongSign { get; set; } = true;
+
+    public int ElfSongSignShimmerRadius { get; set; } = 12;
+
+    public bool EnableElfMoveSong { get; set; } = true;
+
+    public double ElfMoveSongMarkSeconds { get; set; } = 60.0;
+
+    public double ElfMoveSongMarkSongSeconds { get; set; } = 2.0;
+
+    public double ElfMoveSongMoveSongSeconds { get; set; } = 5.0;
+
+    public double ElfMoveSongHintSeconds { get; set; } = 8.0;
+
+    public int ElfMoveSongPlacedReachSpring { get; set; } = 64;
+
+    public int ElfMoveSongPlacedReachSummer { get; set; } = 24;
+
+    public int ElfMoveSongPlacedReachAutumn { get; set; } = 12;
+
+    public int ElfMoveSongPlacedReachWinter { get; set; } = 4;
+
+    public bool EnableElfGrowthSong { get; set; } = true;
+
+    public double ElfGrowthSongSaplingHours { get; set; } = 24.0;
+
+    public double ElfGrowthSongCooldownDays { get; set; } = 1.0;
+
+    public bool EnableElfFutileSongSign { get; set; } = true;
+
+    public bool EnableElfSongPlaceGuard { get; set; } = true;
+
+    public double ElfSongPlaceGuardSeconds { get; set; } = 0.5;
+
+    public bool EnableElfLivingLogs { get; set; } = true;
+
+    public bool EnableElfSongScaling { get; set; } = true;
+
+    public int ElfSongScaleRefLogs { get; set; } = 60;
+
+    public int ElfSongScaleCapLogs { get; set; } = 600;
+
+    public double ElfSongReachBase { get; set; } = 1.5;
+
+    public int ElfSongReachMax { get; set; } = 6;
+
+    public double ElfSongLogsPerDayBase { get; set; } = 4.0;
+
+    public int ElfSongLogsPerDayMax { get; set; } = 16;
+
+    public double ElfSongScaleSpring { get; set; } = 1.5;
+
+    public double ElfSongScaleSummer { get; set; } = 1.0;
+
+    public double ElfSongScaleAutumn { get; set; } = 0.75;
+
+    public double ElfSongScaleWinter { get; set; } = 0.5;
+
+    public double ElfSongBudgetWindowHours { get; set; } = 24.0;
+
+    public bool EnableElfSongVoice { get; set; } = true;
+
+    public double ElfSongHearRange { get; set; } = 16.0;
+
+    public double ElfSongVolume { get; set; } = 0.25;
+
+    public int ElfSongSpringSemitones { get; set; } = 2;
+
+    public int ElfSongSummerSemitones { get; set; }
+
+    public int ElfSongAutumnSemitones { get; set; } = -2;
+
+    public int ElfSongWinterSemitones { get; set; } = -4;
+
+    public double ElfSongChoirRange { get; set; } = 8.0;
+
+    public int ElfSongHarmonySemitones { get; set; } = 7;
+
+    public double ElfSongChoirHoldFactor { get; set; } = 0.75;
+
+    public bool ElfSongUsePlayerVoice { get; set; } = true;
+
+    public double ElfSongNoteSeconds { get; set; } = 0.8;
+
+    public bool EnableElfSongFlow { get; set; } = true;
+
+    public bool EnableElfSeasonFeel { get; set; } = true;
+
+    public bool EnableElfLeafRustle { get; set; } = true;
+
+    public double ElfLeafRustleSeconds { get; set; } = 0.6;
+
+    public bool EnableElfTreeSilentSteps { get; set; } = true;
+
+    public bool EnableElfPatience { get; set; } = true;
+
+    public double ElfPatienceSeconds { get; set; } = 120.0;
+
+    public double ElfPatienceMaxRadius { get; set; } = 128.0;
+
+    public int ElfPatienceMaxGlimpses { get; set; } = 12;
+
+    public double ElfPatienceObservationSeconds { get; set; } = 1.0;
+
+    public double ElfPatienceGlimpseLifeMult { get; set; } = 2.0;
+
+    public int WatchfulnessGlimpseCap { get; set; } = 2;
+
+    public double ElfGlimpseBaseLife { get; set; } = 2.5;
+
+    public bool EnableElfMoon { get; set; } = true;
+
+    public double ElfMoonFullBrightness { get; set; } = 1.6;
+
+    public double ElfMoonFullGlimpseLife { get; set; } = 1.5;
+
+    public bool EnableElfForesight { get; set; } = true;
+
+    public double ElfForesightRainHours { get; set; } = 12.0;
+
+    public double ElfForesightStormDays { get; set; } = 2.0;
+
+    public bool EnableElfAmbientWisps { get; set; } = true;
+
+    public bool EnableElfWispRedesign { get; set; } = true;
+
+    public bool ElfWispChimes { get; set; } = true;
+
+    public double ElfAmbientWispIntervalMin { get; set; } = 3.0;
+
+    public double ElfAmbientWispIntervalMax { get; set; } = 6.0;
+
+    public int ElfAmbientWispMax { get; set; } = 4;
+
+    public double ElfAmbientWispMinRange { get; set; } = 6.0;
+
+    public double ElfAmbientWispMaxRange { get; set; } = 24.0;
+
+    public bool EnableElfPatienceSign { get; set; } = true;
+
+    public double ElfPatienceSignMaxAlpha { get; set; } = 0.35;
+
+    public double ElfPatienceSignFadeSeconds { get; set; } = 1.0;
+
+    public double ElfPatienceExhaleVolume { get; set; } = 0.3;
+
+    public bool EnableElfPatienceWhileMoving { get; set; } = true;
+
+    public double ElfPatienceSittingSeconds { get; set; } = 30.0;
+
+    public bool ElfWatchDebugCommands { get; set; }
+
+    public int ElfWispBaseCount { get; set; } = 3;
+
+    public double ElfWispSeasonCountSpring { get; set; } = 3.0;
+
+    public double ElfWispSeasonCountSummer { get; set; } = 2.1;
+
+    public double ElfWispSeasonCountAutumn { get; set; } = 1.2;
+
+    public double ElfWispSeasonCountWinter { get; set; } = 0.25;
+
+    public double ElfWispPatienceCountMax { get; set; } = 2.0;
+
+    public double ElfWispMoonCountMax { get; set; } = 1.5;
+
+    public double ElfWispDayCountFactor { get; set; } = 0.35;
+
+    public int ElfWispMaxCountSpring { get; set; } = 24;
+
+    public int ElfWispMaxCountSummer { get; set; } = 20;
+
+    public int ElfWispMaxCountAutumn { get; set; } = 16;
+
+    public int ElfWispMaxCountWinter { get; set; } = 13;
+
+    public int ElfWispLightCountSpring { get; set; } = 8;
+
+    public int ElfWispLightCountSummer { get; set; } = 6;
+
+    public int ElfWispLightCountAutumn { get; set; } = 5;
+
+    public int ElfWispLightCountWinter { get; set; } = 3;
+
+    public double ElfWispLightChanceSpring { get; set; } = 1.0;
+
+    public double ElfWispLightChanceSummer { get; set; } = 0.65;
+
+    public double ElfWispLightChanceAutumn { get; set; } = 0.35;
+
+    public double ElfWispLightChanceWinter { get; set; }
+
+    public double ElfWispLightRadiusMinSpring { get; set; } = 4.0;
+
+    public double ElfWispLightRadiusMaxSpring { get; set; } = 6.0;
+
+    public double ElfWispLightRadiusMinSummer { get; set; } = 3.0;
+
+    public double ElfWispLightRadiusMaxSummer { get; set; } = 4.0;
+
+    public double ElfWispLightRadiusMinAutumn { get; set; } = 1.5;
+
+    public double ElfWispLightRadiusMaxAutumn { get; set; } = 2.5;
+
+    public double ElfWispLightRadiusMinWinter { get; set; }
+
+    public double ElfWispLightRadiusMaxWinter { get; set; }
+
+    public double ElfWispFollowLag { get; set; } = 0.15;
+
+    public bool ElfWispRainForesight { get; set; } = true;
+
+    public double ElfWispRainForesightHours { get; set; } = 24.0;
+
+    public double ElfWispSeekerRange { get; set; } = 32.0;
+
+    public int ElfWispSeekerMax { get; set; } = 4;
+
+    public double ElfWispLanternChanceSpring { get; set; } = 1.0;
+
+    public double ElfWispLanternChanceSummer { get; set; } = 0.6;
+
+    public double ElfWispLanternChanceAutumn { get; set; } = 0.3;
+
+    public double ElfWispLanternChanceWinter { get; set; } = 0.1;
+
+    public double ElfWispLanternLightRadiusSpring { get; set; } = 5.0;
+
+    public double ElfWispLanternLightRadiusSummer { get; set; } = 4.5;
+
+    public double ElfWispLanternLightRadiusAutumn { get; set; } = 3.5;
+
+    public double ElfWispLanternLightRadiusWinter { get; set; } = 3.0;
+
     // â”€â”€ Dwarf ore-song (v1 wire-up) â”€â”€
 
     /// <summary>Master toggle for the Dwarf ore-song mechanic (the shared "rfraceability" hotkey,
@@ -1241,32 +2560,15 @@ public class RFMechanicsConfig
     /// Server-authoritative seated stone listening.</summary>
     public bool DwarfOreSongEnabled { get; set; } = true;
 
-    /// <summary>Legacy v1 field retained for configuration round-tripping; no longer used.</summary>
-    public int OreSongRadius { get; set; } = 16; // Legacy v1 setting; ignored by seated listening.
-
-    /// <summary>Legacy v1 field retained for configuration round-tripping; no longer used.</summary>
-    public int OreSongCooldownMs { get; set; } = 10000; // Legacy v1 setting; ignored.
-
     /// <summary>Different mineral voices per knock, clamped 1..3. Further knocks rotate
     /// through up to twelve detected minerals.</summary>
     public int OreSongMaxClusters { get; set; } = 3;
-
-    /// <summary>Legacy v1 field retained for configuration round-tripping; no longer used.</summary>
-    public double OreSongClusterMergeDistance { get; set; } = 6; // Legacy v1 setting; ignored.
-
-    /// <summary>Legacy v1 field retained for configuration round-tripping; no longer used.</summary>
-    public double OreSongVolumeFloor { get; set; } = 0.15; // Legacy v1 setting; ignored.
-
-    /// <summary>Legacy v1 field retained for configuration round-tripping; no longer used.</summary>
-    public double OreSongPitchJitter { get; set; } = 0.05; // Legacy v1 setting; ignored.
 
     // New names deliberately avoid silently retaining the old 16-block/10-second config values.
     /// <summary>Server scan radius, capped at 96. Reads loaded terrain only; no chunk generation.</summary>
     public int OreSongListeningRadius { get; set; } = 96;
     /// <summary>Minimum stillness before the knock. Budgeted cold searches may take longer.</summary>
     public int OreSongSettleMs { get; set; } = 2000;
-    /// <summary>Listening period after the knock; minimum 10 seconds accommodates three voices.</summary>
-    public int OreSongListenMs { get; set; } = 10000;
     /// <summary>Recovery after finishing or cancelling, milliseconds.</summary>
     public int OreSongRestMs { get; set; } = 3000;
     /// <summary>ONE shared server work budget per 50ms tick, milliseconds. Clamped 0.25..2.
@@ -1278,8 +2580,10 @@ public class RFMechanicsConfig
     public int OreSongMaxListeners { get; set; } = 4;
     /// <summary>Client-only audio gain, 0..2, applied under the game's sound-effects volume.</summary>
     public float OreSongVolume { get; set; } = 1;
-    /// <summary>Client-only coarse sensory captions for players unable to use directional audio.</summary>
-    public bool OreSongCaptions { get; set; } = false;
+
+    public float OreSongFadeOutSeconds { get; set; } = 1f;
+
+    public bool OreSongModdedEquivalents { get; set; } = true;
 
     // â”€â”€ Chunk scar tracker (passive data collector, no gameplay consumer -- see
     // ChunkScarTracker.cs's header and notes/race-mechanics/chunk-scar-archived.md) â”€â”€
@@ -1287,7 +2591,9 @@ public class RFMechanicsConfig
     /// <summary>Master toggle for ChunkScarBreakPatch's write path only -- false makes the
     /// Harmony postfix return immediately with no moddata written. Does not gate /rfscar's
     /// read subcommands; they always report whatever is already on disk.</summary>
-    public bool ChunkScarTrackingEnabled { get; set; } = true;
+    public bool ChunkScarTrackingEnabled { get; set; }
+
+    public int ChunkScarRevision { get; set; }
 
     /// <summary>In-game hours per one point of linear scar decay, applied at read time, never
     /// ticked: decayedCount = max(0, storedCount - floor(elapsedHours / this)).</summary>
@@ -1313,67 +2619,6 @@ public class RFMechanicsConfig
 
     /// <summary>Master toggle for the Orc Smell mechanic. Client-side only, no server authority.</summary>
     public bool SmellEnabled { get; set; } = true;
-
-    /// <summary>Tick cadence, in milliseconds, for the detection scan and jet emission.</summary>
-    public int SmellTickIntervalMs { get; set; } = 500;
-
-    /// <summary>Base detection radius in blocks, at collision_w == 0. Lowered 80 -> 60
-    /// (2026-08-23) so total range reads as size-driven (SmellRangePerSize dominant) rather than
-    /// a flat tracker with a minor size adjustment.</summary>
-    public double SmellRangeBase { get; set; } = 60;
-
-    /// <summary>Additional detection radius in blocks per unit of collision_w.</summary>
-    public double SmellRangePerSize { get; set; } = 40;
-
-    /// <summary>Additional detection radius in blocks at the peak of the hunger ramp (satFrac 0
-    /// via FrenzySatietyGate/FrenzyCurveExponent's shape, same curve as Frenzy's own ramp) --
-    /// zero at satFrac FrenzySatietyGate, full here at satFrac 0. Added on top of the base+size
-    /// radius before the hard cap below.</summary>
-    public double SmellRangeHungerBonus { get; set; } = 48.0;
-
-    /// <summary>Hard ceiling, in blocks, on every computed smell radius and the scan's maxScan --
-    /// the server stops tracking/syncing entities past this distance (see facts doc Section B),
-    /// so anything a larger radius would reach is dead range regardless.</summary>
-    public double SmellRangeHardCap { get; set; } = 128.0;
-
-    /// <summary>Vertical half-range for the entity scan (GetEntitiesAround's vertRange). Sized
-    /// for an 80-160 block horizontal scan -- the old 12-block value was sized for a 30-block
-    /// scan and would hide most distant animals behind ordinary terrain relief.</summary>
-    public double SmellVerticalRange { get; set; } = 40;
-
-    /// <summary>Jet angular width in degrees at SmellSpreadFarDist (the far pin).</summary>
-    public double SmellSpreadFarDeg { get; set; } = 6;
-
-    /// <summary>Jet angular width in degrees at SmellBlowoutStart, where the far curve and the
-    /// blowout curve meet. Anchoring both curves to this one value is load-bearing -- anchoring
-    /// the far curve to a different distance puts a visible step in jet width at that range.</summary>
-    public double SmellSpreadMidDeg { get; set; } = 20;
-
-    /// <summary>Jet angular width in degrees once fully blown out (SmellBlowoutEnd and closer) --
-    /// the cloud the jet fans into. 300 leaves only a 60-degree dead arc behind the player;
-    /// smaller values leave enough of a gap to still read as a bearing, which defeats the point
-    /// of the blowout.</summary>
-    public double SmellSpreadNearDeg { get; set; } = 300;
-
-    /// <summary>Distance in blocks at which the jet is at its narrowest (SmellSpreadFarDeg).</summary>
-    public double SmellSpreadFarDist { get; set; } = 120;
-
-    /// <summary>Distance in blocks where the fast blowout collapse begins (still SmellSpreadMidDeg
-    /// wide here).</summary>
-    public double SmellBlowoutStart { get; set; } = 20;
-
-    /// <summary>Distance in blocks where the blowout collapse completes (full SmellSpreadNearDeg
-    /// cloud). The 20-to-15 gap is the only distance cue in the mechanic -- crossing it is meant
-    /// to read as "the animal is close, use your eyes now."</summary>
-    public double SmellBlowoutEnd { get; set; } = 15;
-
-    /// <summary>Jet length in blocks before the blowout. Length depends only on the blowout
-    /// curve, never on distance to the source -- a jet that reaches toward the animal is a
-    /// rangefinder, not a bearing indicator.</summary>
-    public double SmellJetLengthFar { get; set; } = 25;
-
-    /// <summary>Jet length in blocks once fully blown out into a cloud.</summary>
-    public double SmellJetLengthNear { get; set; } = 6;
 
     /// <summary>Nearest spawn distance; arrival/body exclusion is independent of this.</summary>
     public double SmellJetInnerRadius { get; set; } = 2.0;
@@ -1414,15 +2659,6 @@ public class RFMechanicsConfig
 
     /// <summary>Exponent on equivalent body dimension (cube root of width squared times height).</summary>
     public double SmellVisualSizeExponent { get; set; } = 1.5;
-    /// <summary>Fraction of full detection range while walking/starting focus.</summary>
-    public double SmellWalkingRangeScale { get; set; } = 0.4;
-    /// <summary>Maximum eyes-closed weight while walking.</summary>
-    public double SmellWalkingVisionWeight { get; set; } = 0.25;
-    /// <summary>Movement faster than this (blocks/sec) interrupts sniffing, as do sprint/jump inputs.</summary>
-    public double SmellWalkingMaxSpeed { get; set; } = 3.0;
-
-    /// <summary>Jet cross-section thickness in degrees per unit of shaped body size.</summary>
-    public double SmellThicknessDegPerSize { get; set; } = 8;
 
     /// <summary>Particle width = base + per-size * BodyScale, clamped below.</summary>
     public double SmellParticleSizeBase { get; set; } = -0.04;
@@ -1438,39 +2674,6 @@ public class RFMechanicsConfig
     /// <summary>Additional particle count multiplier per unit of shaped body size. TUNING: not
     /// locked.</summary>
     public double SmellParticleCountFactorPerSize { get; set; } = 0.65;
-
-    /// <summary>Clamp floor on the size-scaled particle count multiplier.</summary>
-    public double SmellParticleCountFactorMin { get; set; } = 0.3;
-
-    /// <summary>Clamp ceiling on the size-scaled particle count multiplier.</summary>
-    public double SmellParticleCountFactorMax { get; set; } = 1.6;
-
-    /// <summary>Particle count basis at scent strength 1 (source near the player relative to its
-    /// own detection radius).</summary>
-    public int SmellParticlesNear { get; set; } = 16;
-
-    /// <summary>Flat particle count at scent strength 0 (source at its own detection edge) --
-    /// added on top of growth rather than scaled by size or spread, so every source shows
-    /// exactly this many particles at max range regardless of how big it is. Also reserved per
-    /// source in OnGameTick's shared budget so a nearby source can't starve a distant one below
-    /// this floor. Deliberately sparse: below this the jet stops reading as a line and starts
-    /// reading as noise, but a narrow jet reads as a line even at this count.</summary>
-    public int SmellParticlesFar { get; set; } = 2;
-
-    /// <summary>Exponent shaping how scent strength maps to particle count between
-    /// SmellParticlesFar and SmellParticlesNear.</summary>
-    public double SmellFalloffExponent { get; set; } = 1.0;
-
-    /// <summary>Particle budget per detection interval for one source, applied after
-    /// spread-density scaling.</summary>
-    public int SmellMaxParticlesPerSource { get; set; } = 90;
-
-    /// <summary>Particle budget per detection interval across sources; emissions are distributed over 50-ms ticks.</summary>
-    public int SmellMaxParticles { get; set; } = 400;
-
-    /// <summary>Max sources emitted per tick. A frame-budget cap, not a legibility choice --
-    /// six-plus overlapping jets is intended, not a bug.</summary>
-    public int SmellMaxSources { get; set; } = 6;
 
     /// <summary>Inward drift speed in real blocks/sec, converging toward the eyes with near-arrival easing.</summary>
     public double SmellDriftSpeed { get; set; } = 1.2;
@@ -1524,19 +2727,353 @@ public class RFMechanicsConfig
     /// harmless (e.g. an aggressive omnivore boss mob that would otherwise classify
     /// identically to a farm animal).</summary>
     public string[] SmellForcePredatorCodes { get; set; } = new[] { "feverstonewilds:hellboar" };
+
+    public bool EnableRend { get; set; } = true;
+
+    public double RendFreshMinutes { get; set; } = 5.0;
+
+    public double RendHoldSeconds { get; set; } = 1.5;
+
+    public int RendRepeatSlackMs { get; set; } = 250;
+
+    public int RendHoldSlackMs { get; set; } = 250;
+
+    public double RendReach { get; set; } = 3.0;
+
+    public bool EnableOrcRendChew { get; set; } = true;
+
+    public string OrcRendChewSound { get; set; } = "game:sounds/player/eat_crunchy";
+
+    public double OrcRendChewPitch { get; set; } = 0.8;
+
+    public double OrcRendChewVolume { get; set; } = 1.0;
+
+    public double OrcRendChewRange { get; set; } = 16.0;
+
+    public double OrcRendChewFadeSeconds { get; set; } = 0.3;
+
+    public double RendLeanMaxVolume { get; set; } = 0.35;
+
+    public double RendStandardMaxVolume { get; set; } = 2.1;
+
+    public double RendSaturationFactor { get; set; } = 1.0;
+
+    public double RendMaxSaturation { get; set; } = 1500.0;
+
+    public double RendMeatKeptFraction { get; set; }
+
+    public bool EnableRendBloodBurst { get; set; } = true;
+
+    public double RendBloodScaleMin { get; set; } = 0.1;
+
+    public double RendBloodScaleMax { get; set; } = 2.0;
+
+    public int RendBloodParticlesBase { get; set; } = 150;
+
+    public int RendBloodParticlesMax { get; set; } = 300;
+
+    public int[] RendBloodColorRgb { get; set; } = new int[3] { 150, 8, 8 };
+
+    public double RendBloodParticleSeconds { get; set; } = 4.0;
+
+    public bool EnableRendSplatterSound { get; set; } = true;
+
+    public double RendSplatterSoundMinScale { get; set; } = 0.4;
+
+    public bool EnableRendBloodDecals { get; set; } = true;
+
+    public int RendBloodDecalRaysBase { get; set; } = 300;
+
+    public int RendBloodDecalRaysMax { get; set; } = 600;
+
+    public double RendBloodDecalMinScale { get; set; } = 0.3;
+
+    public double RendBloodDecalRangeBase { get; set; } = 1.0;
+
+    public double RendBloodDecalRangePerScale { get; set; } = 1.0;
+
+    public double RendBloodDecalRangeMax { get; set; } = 3.0;
+
+    public int RendBloodDecalMaxPerFace { get; set; } = 24;
+
+    public double RendBloodDecalCleanupMinutes { get; set; } = 30.0;
+
+    public double RendBloodDecalDays { get; set; } = 20.0;
+
+    public double RendBloodDecalRedShare { get; set; } = 0.67;
+
+    public double RendBloodedMinutes { get; set; } = 10.0;
+
+    public double RendBloodedScaleMin { get; set; } = 0.5;
+
+    public double RendBloodedScaleMax { get; set; } = 1.5;
+
+    public bool EnableOrcSharedCarcass { get; set; } = true;
+
+    public double OrcSharedCarcassSeconds { get; set; } = 20.0;
+
+    public double OrcSharedCarcassOtherShare { get; set; } = 0.5;
+
+    public double OrcSharedCarcassNearRange { get; set; } = 24.0;
+
+    public double OrcKillScentRange { get; set; } = 64.0;
+
+    public bool EnableOrcSharedCarcassLootGuard { get; set; } = true;
+
+    public bool EnableOrcRendBySize { get; set; } = true;
+
+    public double RendSatietyPerVolume { get; set; } = 1000.0;
+
+    public double HazeBloodedDensity { get; set; }
+
+    public int[] HazeBloodDripColorRgb { get; set; } = new int[3] { 140, 10, 10 };
+
+    public double HazeBloodDripLifeSeconds { get; set; } = 0.8;
+
+    public double HazeBloodDripDensity { get; set; } = 1.5;
+
+    public bool EnableRaceStartLevels { get; set; } = true;
+
+    public RaceStartLevelRow[] RaceStartLevels { get; set; } = new RaceStartLevelRow[9]
+    {
+        new RaceStartLevelRow
+        {
+            Race = "Dwarf",
+            Domain = "MET",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Dwarf",
+            Domain = "MIN",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Elf",
+            Domain = "FOR",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Elf",
+            Domain = "RAN",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Elf",
+            Domain = "ARC",
+            Level = 1
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Orc",
+            Domain = "HUN",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Orc",
+            Domain = "MEL",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Goblin",
+            Domain = "FOR",
+            Level = 5
+        },
+        new RaceStartLevelRow
+        {
+            Race = "Goblin",
+            Domain = "PAN",
+            Level = 5
+        }
+    };
+
+    public bool EnableRaceLevelResetCommand { get; set; } = true;
+
+    public bool EnableDwarfForgeHands { get; set; } = true;
+
+    public double DwarfBareHandMaxTemp { get; set; } = 700.0;
+
+    public bool EnableDwarfSunThirst { get; set; } = true;
+
+    public double DwarfSunThirstFactor { get; set; } = 1.5;
+
+    public bool EnableDwarfCreak { get; set; } = true;
+
+    public double DwarfCreakCheckSeconds { get; set; } = 2.0;
+
+    public int DwarfCreakScanHeight { get; set; } = 4;
+
+    public int DwarfCreakScanRadius { get; set; } = 1;
+
+    public double DwarfCreakCacheSeconds { get; set; } = 10.0;
+
+    public double DwarfCreakMinInstability { get; set; } = 0.5;
+
+    public double DwarfCreakStillSeconds { get; set; } = 2.0;
+
+    public double DwarfCreakPitch { get; set; } = 0.85;
+
+    public double DwarfCreakMaxVolume { get; set; } = 0.9;
+
+    public int DwarfCreakFadeMs { get; set; } = 300;
+
+    public bool DwarfCreakLogCost { get; set; }
+
+    public bool EnableDwarfStoneSense { get; set; } = true;
+
+    public double DwarfStoneSenseLingerSeconds { get; set; } = 8.0;
+
+    public double DwarfStoneSenseRefreshSeconds { get; set; } = 2.0;
+
+    public bool EnableOreSongWorldAnchor { get; set; } = true;
+
+    public double[] OreSongBandDistances { get; set; } = new double[4] { 3.0, 6.0, 12.0, 20.0 };
+
+    public double OreSongReferenceDistance { get; set; } = 3.01;
+
+    public bool EnableOreSongDepthRange { get; set; } = true;
+
+    public double OreSongRadiusMid { get; set; } = 64.0;
+
+    public double OreSongDepthMid { get; set; } = 64.0;
+
+    public double OreSongRadiusDeep { get; set; } = 96.0;
+
+    public double OreSongDepthDeep { get; set; } = 128.0;
+
+    public bool EnableOreSongChoir { get; set; } = true;
+
+    public double OreSongChoirRange { get; set; } = 32.0;
+
+    public int OreSongChoirVoices { get; set; } = 5;
+
+    public bool EnableDwarfHeavyFeet { get; set; } = true;
+
+    public double DwarfStepPitch { get; set; } = 0.8;
+
+    public bool EnableDwarfPlantedFeet { get; set; } = true;
+
+    public double DwarfPlantedFeetCooldownSeconds { get; set; } = 1.0;
+
+    public string DwarfPlantedFeetSound { get; set; } = "game:sounds/thud";
+
+    public double DwarfPlantedFeetRange { get; set; } = 16.0;
+
+    public double DwarfPlantedFeetVolume { get; set; } = 0.8;
+
+    public bool EnableDwarfCalmStone { get; set; } = true;
+
+    public double DwarfCalmStoneSeconds { get; set; } = 2.0;
+
+    public int DwarfCalmStoneHammerDamage { get; set; } = 1;
+
+    public string[] DwarfCalmStoneAllowPrefixes { get; set; } = new string[2] { "game:rock-", "game:crackedrock-" };
+
+    public string DwarfCalmStoneSound { get; set; } = "game:sounds/block/rock-hit-pickaxe";
+
+    public double DwarfCalmStoneRange { get; set; } = 16.0;
+
+    public bool EnableRaceChangeRefresh { get; set; } = true;
+
+    public bool EnableDwarfTrail { get; set; } = true;
+
+    public double DwarfTrailSpacing { get; set; } = 4.0;
+
+    public double DwarfTrailLoopRadius { get; set; } = 3.0;
+
+    public int DwarfTrailMaxPoints { get; set; } = 512;
+
+    public int DwarfTrailShowPoints { get; set; } = 6;
+
+    public double DwarfTrailJoinDiscardDistance { get; set; } = 16.0;
+
+    public double DwarfTrailSaveSeconds { get; set; } = 60.0;
+
+    public int DwarfTrailFogColor { get; set; } = -992064;
+
+    public int DwarfTrailFogCount { get; set; } = 2;
+
+    public double DwarfTrailFogSize { get; set; } = 0.35;
+
+    public int DwarfTrailFogGlow { get; set; } = 60;
+
+    public int OreSongRotationResetBlocks { get; set; } = 4;
+
+    public Dictionary<string, double> OreSongMaterialWeights { get; set; } = new Dictionary<string, double> { ["quartz"] = 0.0 };
+
+    public double OreSongBandPenalty { get; set; } = 0.25;
+
+    public Dictionary<string, int> OreSongMaterialSemitones { get; set; } = new Dictionary<string, int>
+    {
+        ["coal"] = -7,
+        ["galena"] = -7,
+        ["iron"] = -5,
+        ["chromite"] = -5,
+        ["ilmenite"] = -2,
+        ["nativecopper"] = 0,
+        ["cassiterite"] = 0,
+        ["sphalerite"] = 3,
+        ["bismuthinite"] = 3,
+        ["olivine"] = 5,
+        ["quartz"] = 5,
+        ["emerald"] = 7,
+        ["diamond"] = 7,
+        ["nativesilver"] = 10,
+        ["nativegold"] = 12,
+        ["unknown"] = 0
+    };
+
+    public int OreSongVoiceSpacingMs { get; set; } = 3500;
+
+    public int OreSongVoiceFadeMs { get; set; } = 500;
+
+    public int OreSongListenMaxMs { get; set; } = 30000;
+
+    public int OreSongBedSemitones { get; set; }
+
+    public double OreSongBedVolume { get; set; } = 0.16;
+
+    public int OreSongEndOpenSemitones { get; set; } = 7;
+
+    public int OreSongEndClosedSemitones { get; set; } = -12;
+
+    public double OreSongGatherSeconds { get; set; } = 6.0;
+
+    public bool EnableOreSongChoirHarmony { get; set; } = true;
+
+    public int OreSongChoirMaxPartners { get; set; } = 3;
+
+    public double OreSongChoirPartnerVolume { get; set; } = 0.5;
+
+    public int OreSongChoirHarmonySemitones { get; set; } = 7;
+
+    public bool EnableOreSongTestCommand { get; set; }
+
+    public bool EnableOrcSoundTestCommand { get; set; }
+
+    public string OrcRoarVersion { get; set; } = "A";
+
+    public bool EnableDwarfForgeHeat { get; set; } = true;
+
+    public double DwarfForgeHeatFactor { get; set; } = 0.5;
+
+    public string[] DwarfForgeHeatSources { get; set; } = new string[5] { "BlockEntityForge", "BlockEntityBloomery", "BlockEntityPitKiln", "BlockEntityCoalPile", "BlockLava" };
+
+    internal RFMechanicsConfig Clone()
+    {
+        return (RFMechanicsConfig)MemberwiseClone();
+    }
 }
 
 public class HalfGiantAnimalCarrySizeOverride
 {
     public double MaximumVolume { get; set; }
     public double MaximumDimension { get; set; }
-}
-
-/// <summary>DORMANT: backed StomachStackingMode, itself dormant -- see its doc comment.</summary>
-public enum OrcStomachStackingMode
-{
-    Max,
-    Multiply
 }
 
 /// <summary>Reusable per-band triple (Lean/Standard/Bulky), used for every Phase 3 band stat
@@ -1554,13 +3091,4 @@ public class OrcBandUpDown
 {
     public double LeanToStandard { get; set; }
     public double StandardToBulky { get; set; }
-}
-
-/// <summary>Per-season Thew gain multipliers. Only consulted when SeasonalGainEnabled is true.</summary>
-public class ThewSeasonalMultipliers
-{
-    public double Spring { get; set; } = 1.0;
-    public double Summer { get; set; } = 1.0;
-    public double Fall { get; set; } = 1.4;
-    public double Winter { get; set; } = 0.6;
 }

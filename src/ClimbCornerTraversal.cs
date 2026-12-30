@@ -54,8 +54,14 @@ namespace rfmechanics
         internal bool HasFreeHandGrip(Entity entity)
             => states.TryGetValue(entity, out CornerState? state) && state.Grip.RequiresFreeHands;
 
-        private BlockFacing? HeldFace(Entity entity)
-            => states.TryGetValue(entity, out CornerState? state) ? state.HeldFace : null;
+        internal BlockFacing? HeldFace(Entity entity)
+        {
+            if (!states.TryGetValue(entity, out CornerState value))
+            {
+                return null;
+            }
+            return value.HeldFace;
+        }
 
         /// <summary>Pure read for the MotionAndCollision half, which runs first in the same tick
         /// (EntityBehaviorControlledPhysics.cs:567-568) and so sees the previous tick's window.

@@ -1,0 +1,405 @@
+{
+	"code": "falsewall",
+	"class": "BlockFalseWall",
+	"variantgroups": [
+		{
+			"code": "look",
+			"states": [
+				"andesite", "chalk", "chert", "conglomerate", "limestone", "claystone", "granite", "sandstone",
+				"shale", "basalt", "peridotite", "phyllite", "slate", "obsidian", "kimberlite", "scoria",
+				"tuff", "bauxite", "halite", "suevite", "whitemarble", "redmarble", "greenmarble", "travertine",
+				"planks-birch", "planks-oak", "planks-maple", "planks-pine", "planks-acacia", "planks-kapok", "planks-baldcypress", "planks-larch",
+				"planks-redwood", "planks-ebony", "planks-walnut", "planks-purpleheart", "planks-aged", "planks-veryaged", "planks-agedacacia", "planks-agedebony",
+				"planks-rottenebony", "soil-verylow", "soil-low", "soil-medium", "soil-compost", "soil-high", "cobble-andesite", "cobble-chalk",
+				"cobble-chert", "cobble-conglomerate", "cobble-limestone", "cobble-claystone", "cobble-granite", "cobble-sandstone", "cobble-shale", "cobble-basalt",
+				"cobble-peridotite", "cobble-phyllite", "cobble-slate", "cobble-obsidian", "cobble-kimberlite", "cobble-bauxite", "cobble-suevite", "cobble-whitemarble",
+				"cobble-redmarble", "cobble-greenmarble", "brick-stone-andesite", "brick-stone-basalt", "brick-stone-bauxite", "brick-stone-chalk", "brick-stone-chert", "brick-stone-claystone",
+				"brick-stone-conglomerate", "brick-stone-granite", "brick-stone-limestone", "brick-stone-peridotite", "brick-stone-phyllite", "brick-stone-sandstone", "brick-stone-shale", "brick-stone-slate",
+				"brick-stone-suevite", "brick-stone-travertine", "brick-fire", "brick-refractory-tier1", "brick-refractory-tier2", "brick-refractory-tier3", "log-birch", "log-oak",
+				"log-maple", "log-pine", "log-acacia", "log-kapok", "log-baldcypress", "log-larch", "log-redwood", "log-ebony",
+				"log-walnut", "log-purpleheart", "log-aged"
+			]
+		}
+	],
+	"shape": { "base": "game:block/basic/cube" },
+	"drawtype": "json",
+	"renderpass": "Opaque",
+	"blockmaterialByType": {
+		"falsewall-planks-*": "Wood",
+		"falsewall-log-*": "Wood",
+		"falsewall-soil-*": "Soil",
+		"*": "Stone"
+	},
+	"texturesByType": {
+		"falsewall-planks-aged": {
+			"all": { "base": "game:block/wood/planks/aged/aged*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/aged/aged1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-veryaged": {
+			"all": { "base": "game:block/wood/planks/aged/veryaged*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/aged/veryaged1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-agedacacia": {
+			"all": { "base": "game:block/wood/planks/aged/acacia*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/aged/acacia1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-agedebony": {
+			"all": { "base": "game:block/wood/planks/aged/ebony*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/aged/ebony1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-rottenebony": {
+			"all": { "base": "game:block/wood/planks/rottenebony*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/rottenebony1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-birch": {
+			"all": { "base": "game:block/wood/planks/birch*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/birch1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-oak": {
+			"all": { "base": "game:block/wood/planks/oak*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/oak1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-maple": {
+			"all": { "base": "game:block/wood/planks/maple*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/maple1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-pine": {
+			"all": { "base": "game:block/wood/planks/pine*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/pine1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-acacia": {
+			"all": { "base": "game:block/wood/planks/acacia*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/acacia1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-kapok": {
+			"all": { "base": "game:block/wood/planks/kapok*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/kapok1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-baldcypress": {
+			"all": { "base": "game:block/wood/planks/baldcypress*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/baldcypress1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-larch": {
+			"all": { "base": "game:block/wood/planks/larch*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/larch1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-redwood": {
+			"all": { "base": "game:block/wood/planks/redwood*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/redwood1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-ebony": {
+			"all": { "base": "game:block/wood/planks/ebony*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/ebony1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-walnut": {
+			"all": { "base": "game:block/wood/planks/walnut*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/walnut1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-planks-purpleheart": {
+			"all": { "base": "game:block/wood/planks/purpleheart*", "rotation": 90 },
+			"ghost-all": { "base": "game:block/wood/planks/purpleheart1", "alpha": 100, "rotation": 90 }
+		},
+		"falsewall-soil-verylow": {
+			"all": { "base": "game:block/soil/fertverylow" },
+			"ghost-all": { "base": "game:block/soil/fertverylow", "alpha": 100 }
+		},
+		"falsewall-soil-low": {
+			"all": { "base": "game:block/soil/fertlow" },
+			"ghost-all": { "base": "game:block/soil/fertlow", "alpha": 100 }
+		},
+		"falsewall-soil-medium": {
+			"all": { "base": "game:block/soil/fertmedium" },
+			"ghost-all": { "base": "game:block/soil/fertmedium", "alpha": 100 }
+		},
+		"falsewall-soil-compost": {
+			"all": { "base": "game:block/soil/fertcompost" },
+			"ghost-all": { "base": "game:block/soil/fertcompost", "alpha": 100 }
+		},
+		"falsewall-soil-high": {
+			"all": { "base": "game:block/soil/ferthigh" },
+			"ghost-all": { "base": "game:block/soil/ferthigh", "alpha": 100 }
+		},
+		"falsewall-cobble-andesite": {
+			"all": { "base": "game:block/stone/cobblestone/andesite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/andesite1", "alpha": 100 }
+		},
+		"falsewall-cobble-chalk": {
+			"all": { "base": "game:block/stone/cobblestone/chalk*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/chalk1", "alpha": 100 }
+		},
+		"falsewall-cobble-chert": {
+			"all": { "base": "game:block/stone/cobblestone/chert*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/chert1", "alpha": 100 }
+		},
+		"falsewall-cobble-conglomerate": {
+			"all": { "base": "game:block/stone/cobblestone/conglomerate*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/conglomerate1", "alpha": 100 }
+		},
+		"falsewall-cobble-limestone": {
+			"all": { "base": "game:block/stone/cobblestone/limestone*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/limestone1", "alpha": 100 }
+		},
+		"falsewall-cobble-claystone": {
+			"all": { "base": "game:block/stone/cobblestone/claystone*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/claystone1", "alpha": 100 }
+		},
+		"falsewall-cobble-granite": {
+			"all": { "base": "game:block/stone/cobblestone/granite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/granite1", "alpha": 100 }
+		},
+		"falsewall-cobble-sandstone": {
+			"all": { "base": "game:block/stone/cobblestone/sandstone*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/sandstone1", "alpha": 100 }
+		},
+		"falsewall-cobble-shale": {
+			"all": { "base": "game:block/stone/cobblestone/shale*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/shale1", "alpha": 100 }
+		},
+		"falsewall-cobble-basalt": {
+			"all": { "base": "game:block/stone/cobblestone/basalt*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/basalt1", "alpha": 100 }
+		},
+		"falsewall-cobble-peridotite": {
+			"all": { "base": "game:block/stone/cobblestone/peridotite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/peridotite1", "alpha": 100 }
+		},
+		"falsewall-cobble-phyllite": {
+			"all": { "base": "game:block/stone/cobblestone/phyllite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/phyllite1", "alpha": 100 }
+		},
+		"falsewall-cobble-slate": {
+			"all": { "base": "game:block/stone/cobblestone/slate*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/slate1", "alpha": 100 }
+		},
+		"falsewall-cobble-obsidian": {
+			"all": { "base": "game:block/stone/cobblestone/obsidian*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/obsidian1", "alpha": 100 }
+		},
+		"falsewall-cobble-kimberlite": {
+			"all": { "base": "game:block/stone/cobblestone/kimberlite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/kimberlite1", "alpha": 100 }
+		},
+		"falsewall-cobble-bauxite": {
+			"all": { "base": "game:block/stone/cobblestone/bauxite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/bauxite1", "alpha": 100 }
+		},
+		"falsewall-cobble-suevite": {
+			"all": { "base": "game:block/stone/cobblestone/suevite*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/suevite1", "alpha": 100 }
+		},
+		"falsewall-cobble-whitemarble": {
+			"all": { "base": "game:block/stone/cobblestone/whitemarble*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/whitemarble1", "alpha": 100 }
+		},
+		"falsewall-cobble-redmarble": {
+			"all": { "base": "game:block/stone/cobblestone/redmarble*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/redmarble1", "alpha": 100 }
+		},
+		"falsewall-cobble-greenmarble": {
+			"all": { "base": "game:block/stone/cobblestone/greenmarble*" },
+			"ghost-all": { "base": "game:block/stone/cobblestone/greenmarble1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-andesite": {
+			"all": { "base": "game:block/stone/brick/andesite*" },
+			"ghost-all": { "base": "game:block/stone/brick/andesite1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-basalt": {
+			"all": { "base": "game:block/stone/brick/basalt*" },
+			"ghost-all": { "base": "game:block/stone/brick/basalt1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-bauxite": {
+			"all": { "base": "game:block/stone/brick/bauxite*" },
+			"ghost-all": { "base": "game:block/stone/brick/bauxite1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-chalk": {
+			"all": { "base": "game:block/stone/brick/chalk*" },
+			"ghost-all": { "base": "game:block/stone/brick/chalk1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-chert": {
+			"all": { "base": "game:block/stone/brick/chert*" },
+			"ghost-all": { "base": "game:block/stone/brick/chert1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-claystone": {
+			"all": { "base": "game:block/stone/brick/claystone*" },
+			"ghost-all": { "base": "game:block/stone/brick/claystone1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-conglomerate": {
+			"all": { "base": "game:block/stone/brick/conglomerate*" },
+			"ghost-all": { "base": "game:block/stone/brick/conglomerate1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-granite": {
+			"all": { "base": "game:block/stone/brick/granite*" },
+			"ghost-all": { "base": "game:block/stone/brick/granite1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-limestone": {
+			"all": { "base": "game:block/stone/brick/limestone*" },
+			"ghost-all": { "base": "game:block/stone/brick/limestone1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-peridotite": {
+			"all": { "base": "game:block/stone/brick/peridotite*" },
+			"ghost-all": { "base": "game:block/stone/brick/peridotite1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-phyllite": {
+			"all": { "base": "game:block/stone/brick/phyllite*" },
+			"ghost-all": { "base": "game:block/stone/brick/phyllite1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-sandstone": {
+			"all": { "base": "game:block/stone/brick/sandstone*" },
+			"ghost-all": { "base": "game:block/stone/brick/sandstone1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-shale": {
+			"all": { "base": "game:block/stone/brick/shale*" },
+			"ghost-all": { "base": "game:block/stone/brick/shale1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-slate": {
+			"all": { "base": "game:block/stone/brick/slate*" },
+			"ghost-all": { "base": "game:block/stone/brick/slate1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-suevite": {
+			"all": { "base": "game:block/stone/brick/suevite*" },
+			"ghost-all": { "base": "game:block/stone/brick/suevite1", "alpha": 100 }
+		},
+		"falsewall-brick-stone-travertine": {
+			"all": { "base": "game:block/stone/brick/travertine*" },
+			"ghost-all": { "base": "game:block/stone/brick/travertine1", "alpha": 100 }
+		},
+		"falsewall-brick-fire": {
+			"all": { "base": "game:block/clay/brick/four/running/fire*" },
+			"ghost-all": { "base": "game:block/clay/brick/four/running/fire1", "alpha": 100 }
+		},
+		"falsewall-brick-refractory-tier1": {
+			"all": { "base": "game:block/clay/refractory/tier1/front*" },
+			"ghost-all": { "base": "game:block/clay/refractory/tier1/front1", "alpha": 100 }
+		},
+		"falsewall-brick-refractory-tier2": {
+			"all": { "base": "game:block/clay/refractory/tier2/front*" },
+			"ghost-all": { "base": "game:block/clay/refractory/tier2/front1", "alpha": 100 }
+		},
+		"falsewall-brick-refractory-tier3": {
+			"all": { "base": "game:block/clay/refractory/tier3/front*" },
+			"ghost-all": { "base": "game:block/clay/refractory/tier3/front1", "alpha": 100 }
+		},
+		"falsewall-log-birch": {
+			"all": { "base": "game:block/wood/bark/birch" },
+			"up": { "base": "game:block/wood/treetrunk/birch" },
+			"down": { "base": "game:block/wood/treetrunk/birch" },
+			"ghost-all": { "base": "game:block/wood/bark/birch", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/birch", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/birch", "alpha": 100 }
+		},
+		"falsewall-log-oak": {
+			"all": { "base": "game:block/wood/bark/oak" },
+			"up": { "base": "game:block/wood/treetrunk/oak" },
+			"down": { "base": "game:block/wood/treetrunk/oak" },
+			"ghost-all": { "base": "game:block/wood/bark/oak", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/oak", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/oak", "alpha": 100 }
+		},
+		"falsewall-log-maple": {
+			"all": { "base": "game:block/wood/bark/maple" },
+			"up": { "base": "game:block/wood/treetrunk/maple" },
+			"down": { "base": "game:block/wood/treetrunk/maple" },
+			"ghost-all": { "base": "game:block/wood/bark/maple", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/maple", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/maple", "alpha": 100 }
+		},
+		"falsewall-log-pine": {
+			"all": { "base": "game:block/wood/bark/pine" },
+			"up": { "base": "game:block/wood/treetrunk/pine" },
+			"down": { "base": "game:block/wood/treetrunk/pine" },
+			"ghost-all": { "base": "game:block/wood/bark/pine", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/pine", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/pine", "alpha": 100 }
+		},
+		"falsewall-log-acacia": {
+			"all": { "base": "game:block/wood/bark/acacia" },
+			"up": { "base": "game:block/wood/treetrunk/acacia" },
+			"down": { "base": "game:block/wood/treetrunk/acacia" },
+			"ghost-all": { "base": "game:block/wood/bark/acacia", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/acacia", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/acacia", "alpha": 100 }
+		},
+		"falsewall-log-kapok": {
+			"all": { "base": "game:block/wood/bark/kapok" },
+			"up": { "base": "game:block/wood/treetrunk/kapok" },
+			"down": { "base": "game:block/wood/treetrunk/kapok" },
+			"ghost-all": { "base": "game:block/wood/bark/kapok", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/kapok", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/kapok", "alpha": 100 }
+		},
+		"falsewall-log-baldcypress": {
+			"all": { "base": "game:block/wood/bark/baldcypress" },
+			"up": { "base": "game:block/wood/treetrunk/baldcypress" },
+			"down": { "base": "game:block/wood/treetrunk/baldcypress" },
+			"ghost-all": { "base": "game:block/wood/bark/baldcypress", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/baldcypress", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/baldcypress", "alpha": 100 }
+		},
+		"falsewall-log-larch": {
+			"all": { "base": "game:block/wood/bark/larch" },
+			"up": { "base": "game:block/wood/treetrunk/larch" },
+			"down": { "base": "game:block/wood/treetrunk/larch" },
+			"ghost-all": { "base": "game:block/wood/bark/larch", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/larch", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/larch", "alpha": 100 }
+		},
+		"falsewall-log-redwood": {
+			"all": { "base": "game:block/wood/bark/redwood" },
+			"up": { "base": "game:block/wood/treetrunk/redwood" },
+			"down": { "base": "game:block/wood/treetrunk/redwood" },
+			"ghost-all": { "base": "game:block/wood/bark/redwood", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/redwood", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/redwood", "alpha": 100 }
+		},
+		"falsewall-log-ebony": {
+			"all": { "base": "game:block/wood/bark/ebony" },
+			"up": { "base": "game:block/wood/treetrunk/ebony" },
+			"down": { "base": "game:block/wood/treetrunk/ebony" },
+			"ghost-all": { "base": "game:block/wood/bark/ebony", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/ebony", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/ebony", "alpha": 100 }
+		},
+		"falsewall-log-walnut": {
+			"all": { "base": "game:block/wood/bark/walnut" },
+			"up": { "base": "game:block/wood/treetrunk/walnut" },
+			"down": { "base": "game:block/wood/treetrunk/walnut" },
+			"ghost-all": { "base": "game:block/wood/bark/walnut", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/walnut", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/walnut", "alpha": 100 }
+		},
+		"falsewall-log-purpleheart": {
+			"all": { "base": "game:block/wood/bark/purpleheart" },
+			"up": { "base": "game:block/wood/treetrunk/purpleheart" },
+			"down": { "base": "game:block/wood/treetrunk/purpleheart" },
+			"ghost-all": { "base": "game:block/wood/bark/purpleheart", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/purpleheart", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/purpleheart", "alpha": 100 }
+		},
+		"falsewall-log-aged": {
+			"all": { "base": "game:block/wood/bark/aged" },
+			"up": { "base": "game:block/wood/treetrunk/aged" },
+			"down": { "base": "game:block/wood/treetrunk/aged" },
+			"ghost-all": { "base": "game:block/wood/bark/aged", "alpha": 100 },
+			"ghost-up": { "base": "game:block/wood/treetrunk/aged", "alpha": 100 },
+			"ghost-down": { "base": "game:block/wood/treetrunk/aged", "alpha": 100 }
+		},
+		"*": {
+			"all": { "base": "game:block/stone/rock/{look}*" },
+			"ghost-all": { "base": "game:block/stone/rock/{look}1", "alpha": 100 }
+		}
+	},
+	"attributes": { "asphyxiating": false },
+	"lightAbsorption": 99,
+	"rainPermeable": false,
+	"sideopaque": { "all": false },
+	"resistance": 0.01,
+	"requiredMiningTier": 0,
+	"replaceable": 0,
+	"drops": [],
+	"soundsByType": {
+		"falsewall-planks-*": { "place": "game:block/planks", "hit": "game:block/planks", "walk": "game:walk/wood" },
+		"falsewall-log-*": { "place": "game:block/planks", "hit": "game:block/planks", "walk": "game:walk/wood" },
+		"falsewall-soil-*": { "place": "game:block/dirt", "hit": "game:block/dirt", "walk": "game:walk/grass" },
+		"*": { "place": "game:block/rock-hit-pickaxe", "hit": "game:block/rock-hit-pickaxe", "walk": "game:walk/stone" }
+	}
+}

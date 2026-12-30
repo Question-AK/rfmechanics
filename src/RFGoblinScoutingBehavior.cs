@@ -6,6 +6,8 @@ namespace rfmechanics
 {
     public sealed class RFGoblinScoutingBehavior : EntityBehavior
     {
+        private const string Source = "goblinscouting";
+
         private float accum;
         private float lastWalkspeed = 1f;
 
@@ -15,24 +17,41 @@ namespace rfmechanics
 
         public override void OnGameTick(float deltaTime)
         {
-            if (entity.World.Side != EnumAppSide.Server) return;
-
-            RFMechanicsConfig? cfg = RFMechanicsModSystem.Config;
-            if (cfg == null) return;
-            accum += deltaTime;
-            if (accum < cfg.GoblinScoutingMovementTickInterval) return;
-            accum = 0;
-
-            float walkspeed = 1f;
-            if (cfg.EnableGoblinScouting && entity is EntityPlayer player
-                && GoblinScoutingPatch.IsGoblin(player, cfg)
-                && player.Controls.Sneak
-                && GoblinScoutingPatch.IsDark(player, cfg)
-                && !GoblinScoutingPatch.HasEmittingHeldLight(player))
+            if (entity.World.Side != EnumAppSide.Server)
             {
-                walkspeed += (float)(cfg.GoblinScoutingSneakSpeedBonus + cfg.GoblinScoutingDarknessWalkSpeedBonus);
+                return;
             }
-            TrySet(walkspeed, cfg);
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null)
+            {
+                return;
+            }
+            accum += deltaTime;
+            if ((double)accum < config.GoblinScoutingMovementTickInterval)
+            {
+                return;
+            }
+            accum = 0f;
+            float num = 1f;
+            if (config.EnableGoblinScouting && entity is EntityPlayer entityPlayer && GoblinScoutingPatch.IsGoblin(entityPlayer, config))
+            {
+                bool flag = GoblinDarkCrawl.IsCrawling(entityPlayer);
+                bool sneak = entityPlayer.Controls.Sneak;
+                if (flag | sneak)
+                {
+                    bool dark = GoblinScoutingPatch.IsDark(entityPlayer, config);
+                    bool heldLight = GoblinScoutingPatch.HasEmittingHeldLight(entityPlayer);
+                    if (GoblinDarkSpeedRules.CrawlBonusActive(config.EnableGoblinDarkCrawl, flag, dark, heldLight))
+                    {
+                        num += (float)GoblinDarkCrawl.ExtraDelta(entityPlayer, config, "goblinscouting");
+                    }
+                    else if (GoblinDarkSpeedRules.SneakBonusActive(config.EnableGoblinScouting, sneak, dark, heldLight))
+                    {
+                        num += (float)(config.GoblinScoutingSneakSpeedBonus + config.GoblinScoutingDarknessWalkSpeedBonus);
+                    }
+                }
+            }
+            TrySet(num, config);
         }
 
         private void TrySet(float walkspeed, RFMechanicsConfig cfg)

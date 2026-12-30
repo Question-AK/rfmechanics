@@ -1,5 +1,7 @@
 using System;
 using Vintagestory.API.MathTools;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
 
 namespace rfmechanics;
 
@@ -9,6 +11,17 @@ internal static class GoblinFlyGeometry
         -(view[0]*view[12] + view[1]*view[13] + view[2]*view[14]),
         -(view[4]*view[12] + view[5]*view[13] + view[6]*view[14]),
         -(view[8]*view[12] + view[9]*view[13] + view[10]*view[14]));
+
+    internal static Vec3d ViewPoint(Vec3d camera, float[] view, double right, double up, double forward)
+    {
+        return camera.AddCopy((double)view[0] * right + (double)view[1] * up - (double)view[2] * forward, (double)view[4] * right + (double)view[5] * up - (double)view[6] * forward, (double)view[8] * right + (double)view[9] * up - (double)view[10] * forward);
+    }
+
+    internal static Vec3d ThirdPersonHand(Entity holder)
+    {
+        double yaw = GoblinCoatRules.PlayerYaw((holder as EntityAgent)?.BodyYaw ?? holder.Pos.Yaw);
+        return new Vec3d(GoblinCoatRules.HandX(holder.Pos.X, yaw), GoblinCoatRules.HandY(holder.Pos.Y, holder.Properties.EyeHeight), GoblinCoatRules.HandZ(holder.Pos.Z, yaw));
+    }
 
     // Relative endpoints cover both a moving insect and the camera walking through its trail.
     internal static bool CrossesCamera(Vec3d from, Vec3d to, double clearance)
@@ -34,9 +47,21 @@ internal static class GoblinFlyGeometry
 
     internal static int AuraCount(GoblinAuraShape shape, RFMechanicsConfig cfg)
     {
-        if (!shape.Active || !cfg.EnableGoblinRotFlies) return 0;
-        int min = Math.Clamp(cfg.GoblinRotFliesCountMin, 1, 128);
-        int max = Math.Clamp(cfg.GoblinRotFliesCountMax, min, 256);
-        return Math.Max(1, (int)Math.Round((min + (max - min) * shape.Level) * shape.Fade));
+        if (!shape.Active || !cfg.EnableGoblinRotFlies || !cfg.EnableGoblinHaze)
+        {
+            return 0;
+        }
+        return GoblinHazeRules.Count(shape.Radius, shape.Fade, cfg.GoblinHazePerSquareBlock, cfg.GoblinHazeMaxCount);
+    }
+
+    internal static int FindBase(GoblinAuraShape shape, RFMechanicsConfig cfg)
+    {
+        if (!shape.Active || !cfg.EnableGoblinRotFlies)
+        {
+            return 0;
+        }
+        int num = Math.Clamp(cfg.GoblinRotFliesCountMin, 1, 128);
+        int num2 = Math.Clamp(cfg.GoblinRotFliesCountMax, num, 256);
+        return Math.Max(1, (int)Math.Round(((double)num + (double)(num2 - num) * shape.Level) * (double)shape.Fade));
     }
 }

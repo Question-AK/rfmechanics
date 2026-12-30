@@ -10,23 +10,51 @@ namespace rfmechanics;
 public class GoblinSpitFliesModSystem : ModSystem
 {
     private GoblinSpitFliesRenderer? renderer;
+
+    private GoblinFlySprites? sprites;
     public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
-    public override void StartClientSide(ICoreClientAPI api) => renderer = new GoblinSpitFliesRenderer(api);
-    public override void Dispose() { renderer?.Dispose(); base.Dispose(); }
+    public override void StartClientSide(ICoreClientAPI api)
+    {
+        renderer = new GoblinSpitFliesRenderer(api, SpritesFor(api));
+    }
+
+    internal GoblinFlySprites SpritesFor(ICoreClientAPI api)
+    {
+        return sprites ?? (sprites = new GoblinFlySprites(api));
+    }
+    public override void Dispose()
+    {
+        renderer?.Dispose();
+        sprites?.Dispose();
+        base.Dispose();
+    }
 }
 
 /// <summary>One persistent original winged sprite per charge, independent of aura recovery.</summary>
 internal sealed class GoblinSpitFliesRenderer : IRenderer
 {
+    private enum SwarmKind
+    {
+        Charge,
+        Fester,
+        Coat,
+        CoatLeft
+    }
+
     public double RenderOrder => 0.40;
     public int RenderRange => 48;
+
+    internal GoblinSpitFliesRenderer(ICoreClientAPI api, GoblinFlySprites sprites)
+    {
+        capi = api;
+        this.sprites = sprites;
+        capi.Event.RegisterRenderer(this, EnumRenderStage.Opaque, "rfspitflies");
+    }
     private readonly ICoreClientAPI capi;
-    private readonly MeshRef mesh;
-    private readonly Matrixf matrix = new();
+
+    private readonly GoblinFlySprites sprites;
     private readonly Random random = new();
-    private readonly Dictionary<long, Swarm> swarms = new();
-    private IShaderProgram? shader;
-    private int texture = -1;
+    private readonly Dictionary<(long Id, SwarmKind Kind), Swarm> swarms = new Dictionary<(long, SwarmKind), Swarm>();
     private Vec3d? previousCamera;
     private bool failed;
 
@@ -40,205 +68,283 @@ internal sealed class GoblinSpitFliesRenderer : IRenderer
     {
         public Vec3d LastHome = new();
         public int Dimension;
+
+        public int Shown = -1;
+
+        public double SinceStep;
         public readonly List<Fly> Flies = new();
     }
 
-    internal GoblinSpitFliesRenderer(ICoreClientAPI api)
-    {
-        capi = api;
-        // Original crossed-quad model and original fly.png, including its tiny wings.
-        var data = new MeshData();
-        data.SetXyz(new float[] { -1,-1,0, 1,-1,0, 1,1,0, -1,1,0, 0,-1,1, 0,-1,-1, 0,1,-1, 0,1,1 });
-        data.SetUv(new float[] { 0,0, 1,0, 1,1, 0,1, 0,0, 1,0, 1,1, 0,1 });
-        data.SetVerticesCount(8);
-        data.SetIndices(new[] { 0,1,2, 0,2,3, 4,5,6, 4,6,7 });
-        data.SetIndicesCount(12);
-        mesh = api.Render.UploadMesh(data);
-        capi.Event.ReloadShader += LoadShader;
-        LoadShader();
-        capi.Event.RegisterRenderer(this, EnumRenderStage.Opaque, "rfspitflies");
-    }
-
-    private bool LoadShader()
-    {
-        shader?.Dispose();
-        shader = capi.Shader.NewShaderProgram();
-        shader.VertexShader = capi.Shader.NewShader(EnumShaderType.VertexShader);
-        shader.FragmentShader = capi.Shader.NewShader(EnumShaderType.FragmentShader);
-        shader.AssetDomain = "rfmechanics";
-        capi.Shader.RegisterFileShaderProgram("rfspitflies", shader);
-        return shader.Compile();
-    }
+    private readonly record struct Source(Entity Entity, SwarmKind Kind, int Count, double Size, Vec3d Home, double Radius, double Vertical, bool HeldInView, double SpeedFactor = 1.0);
 
     public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
     {
-        if (failed || shader == null) return;
+        if (failed)
+        {
+            return;
+        }
         try
         {
-            var cfg = RFMechanicsModSystem.Config;
-            var self = capi.World.Player?.Entity;
-            if (cfg == null || self == null || capi.IsGamePaused || !float.IsFinite(deltaTime) || deltaTime <= 0) return;
-            if (!cfg.EnableGoblinSpitFlies) { swarms.Clear(); return; }
-            Vec3d origin = self.CameraPos;
-            Vec3d camera = GoblinFlyGeometry.Camera(origin, capi.Render.CameraMatrixOriginf);
-            Vec3d oldCamera = previousCamera ?? camera;
-            previousCamera = camera;
-            double dt = Math.Min(deltaTime, 0.1);
-            double size = Safe(cfg.GoblinSpitFliesSize, 0.06, 0.01, 0.25);
-            var seen = new HashSet<long>();
-            var draw = new List<Vec3d>();
-            foreach (EntityPlayer goblin in GoblinRotFliesShared.GetNearbyGoblins(capi, cfg, chargesOnly: true))
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            EntityPlayer entityPlayer = capi.World.Player?.Entity;
+            if (config == null || entityPlayer == null || capi.IsGamePaused || !float.IsFinite(deltaTime) || deltaTime <= 0f)
             {
-                seen.Add(goblin.EntityId);
-                double height = Math.Clamp(goblin.CollisionBox?.Y2 ?? 0.9, 0.3, 3);
-                Vec3d home = goblin.Pos.XYZ.AddCopy(0, height * 0.6, 0);
-                double radius = Safe(cfg.GoblinSpitFliesRadius, 1.1, 0.4, 2);
-                double vertical = Math.Min(height * 0.4, Safe(cfg.GoblinSpitFliesVerticalExtent, 0.45, 0.1, 1));
-                if (!swarms.TryGetValue(goblin.EntityId, out Swarm? swarm)
-                    || swarm.Dimension != goblin.Pos.Dimension || home.SquareDistanceTo(swarm.LastHome) > 64)
+                return;
+            }
+            float[] cameraMatrixOriginf = capi.Render.CameraMatrixOriginf;
+            Vec3d cameraPos = entityPlayer.CameraPos;
+            Vec3d vec3d = GoblinFlyGeometry.Camera(cameraPos, cameraMatrixOriginf);
+            Vec3d vec3d2 = previousCamera ?? vec3d;
+            previousCamera = vec3d;
+            double num = Math.Min(deltaTime, 0.1);
+            double sizeMin = Safe(config.GoblinRotFlySizeMin, 0.06, 0.01, 0.25);
+            double chargeSize = Safe(config.GoblinSpitFliesSize, 0.06, 0.01, 0.25);
+            double stepSeconds = Safe(config.GoblinFlyStepDownSeconds, 0.5, 0.05, 10.0);
+            HashSet<(long, SwarmKind)> hashSet = new HashSet<(long, SwarmKind)>();
+            List<GoblinSpriteFly> list = new List<GoblinSpriteFly>();
+            foreach (Source item in Sources(config, entityPlayer, cameraPos, cameraMatrixOriginf, sizeMin, chargeSize))
+            {
+                (long, SwarmKind) tuple = (item.Entity.EntityId, item.Kind);
+                hashSet.Add(tuple);
+                if (!swarms.TryGetValue(tuple, out Swarm value) || value.Dimension != item.Entity.Pos.Dimension || item.Home.SquareDistanceTo(value.LastHome) > 64f)
                 {
-                    swarm = new Swarm { Dimension = goblin.Pos.Dimension };
-                    swarms[goblin.EntityId] = swarm;
+                    value = new Swarm
+                    {
+                        Dimension = item.Entity.Pos.Dimension
+                    };
+                    swarms[tuple] = value;
                 }
-                swarm.LastHome = home;
-                int count = Math.Clamp(goblin.WatchedAttributes.GetInt("rfmechanics:spitCharges"), 0, 32);
-                // No lifetime, opacity animation, aura-level scaling or population thinning.
-                if (swarm.Flies.Count > count) swarm.Flies.RemoveRange(count, swarm.Flies.Count - count);
-                while (swarm.Flies.Count < count)
+                value.LastHome = item.Home;
+                value.SinceStep += num;
+                int num2 = ((item.Kind != SwarmKind.Charge || value.Shown < 0) ? item.Count : GoblinSunRules.StepCount(value.Shown, item.Count, value.SinceStep, stepSeconds));
+                if (num2 != value.Shown)
                 {
-                    var fly = new Fly { Phase = random.NextDouble() * Math.PI * 2 };
-                    fly.Position = ChooseTarget(home, radius, vertical, goblin, size);
-                    swarm.Flies.Add(fly);
+                    value.SinceStep = 0.0;
                 }
-                foreach (Fly fly in swarm.Flies)
+                value.Shown = num2;
+                if (value.Flies.Count > num2)
                 {
-                    Vec3d before = fly.Position;
-                    Move(fly, swarm, goblin, home, radius, vertical, size, dt, cfg);
-                    double clearance = Safe(cfg.GoblinRotFliesCameraClearance, 0.8, 0.5, 3) + size;
-                    // Geometry/camera occlusion only; never fade a charge to signal aura strength.
-                    if (GoblinFlyGeometry.CrossesCamera(before - oldCamera, fly.Position - camera, clearance)) continue;
-                    if (!Passable(fly.Position, goblin, size)) continue;
-                    draw.Add(fly.Position);
+                    value.Flies.RemoveRange(num2, value.Flies.Count - num2);
+                }
+                while (value.Flies.Count < num2)
+                {
+                    Fly fly = new Fly
+                    {
+                        Phase = random.NextDouble() * Math.PI * 2.0
+                    };
+                    fly.Position = ChooseTarget(item);
+                    value.Flies.Add(fly);
+                }
+                foreach (Fly fly2 in value.Flies)
+                {
+                    Vec3d position = fly2.Position;
+                    Move(fly2, value, item, num, config);
+                    double clearance = Safe(config.GoblinRotFliesCameraClearance, 0.8, 0.5, 3.0) + item.Size;
+                    if ((item.HeldInView || !GoblinFlyGeometry.CrossesCamera(position - vec3d2, fly2.Position - vec3d, clearance)) && Passable(fly2.Position, item))
+                    {
+                        list.Add(new GoblinSpriteFly(fly2.Position, item.Size, 1f));
+                    }
                 }
             }
-            var stale = new List<long>();
-            foreach (long id in swarms.Keys) if (!seen.Contains(id)) stale.Add(id);
-            foreach (long id in stale) swarms.Remove(id);
-            Render(draw, origin, camera, (float)size);
+            List<(long, SwarmKind)> list2 = new List<(long, SwarmKind)>();
+            foreach (var key in swarms.Keys)
+            {
+                if (!hashSet.Contains(key))
+                {
+                    list2.Add(key);
+                }
+            }
+            foreach (var item2 in list2)
+            {
+                swarms.Remove(item2);
+            }
+            sprites.Draw(list, cameraPos, vec3d);
         }
         catch (Exception ex)
         {
             failed = true;
-            capi.Logger.Error("[rfmechanics] Spit-charge fly renderer disabled: {0}", ex);
+            capi.Logger.Error("[rfmechanics] Goblin sprite fly renderer disabled: {0}", ex);
         }
     }
 
-    private void Move(Fly fly, Swarm swarm, EntityPlayer goblin, Vec3d home, double radius,
-        double vertical, double size, double dt, RFMechanicsConfig cfg)
+    private List<Source> Sources(RFMechanicsConfig cfg, EntityPlayer self, Vec3d origin, float[] view, double sizeMin, double chargeSize)
+    {
+        List<Source> list = new List<Source>();
+        double radius = Safe(cfg.GoblinSpitFliesRadius, 1.1, 0.4, 2.0);
+        HashSet<long> hashSet = new HashSet<long>();
+        foreach (EntityPlayer nearbyGoblin in GoblinRotFliesShared.GetNearbyGoblins(capi, cfg, chargesOnly: true))
+        {
+            int value = nearbyGoblin.WatchedAttributes.GetInt("rfmechanics:spitCharges");
+            hashSet.Add(nearbyGoblin.EntityId);
+            list.Add(Body(nearbyGoblin, SwarmKind.Charge, GoblinHazeRules.ChargeFlies(Math.Clamp(value, 0, 32)), chargeSize, radius, cfg));
+        }
+        if (cfg.EnableGoblinSpitFlies)
+        {
+            foreach (KeyValuePair<(long, SwarmKind), Swarm> swarm in swarms)
+            {
+                if (swarm.Key.Item2 == SwarmKind.Charge && swarm.Value.Flies.Count != 0 && !hashSet.Contains(swarm.Key.Item1))
+                {
+                    Entity entityById = capi.World.GetEntityById(swarm.Key.Item1);
+                    if (entityById != null && entityById.Alive && entityById.Pos.Dimension == self.Pos.Dimension)
+                    {
+                        list.Add(Body(entityById, SwarmKind.Charge, 0, chargeSize, radius, cfg));
+                    }
+                }
+            }
+        }
+        if (!cfg.EnableGoblinRotFlyCue)
+        {
+            return list;
+        }
+        if (cfg.EnableGoblinFester)
+        {
+            foreach (Entity item in GoblinRotFliesShared.GetFesterMarked(capi, cfg))
+            {
+                list.Add(FesterSource(item, self, sizeMin, cfg));
+            }
+        }
+        if (cfg.EnableGoblinWeaponCoat)
+        {
+            foreach (EntityPlayer coatedPlayer in GoblinRotFliesShared.GetCoatedPlayers(capi, cfg))
+            {
+                bool firstPerson = coatedPlayer.EntityId == self.EntityId && capi.World.Player.CameraMode == EnumCameraMode.FirstPerson;
+                for (int i = 0; i < 2; i++)
+                {
+                    bool flag = i == 1;
+                    if (GoblinRotFliesShared.CoatedHand(coatedPlayer, flag, cfg))
+                    {
+                        Vec3d home = GoblinBladeLine.Point(capi, coatedPlayer, firstPerson, view, cfg, GoblinCoatDripRules.BladeT(cfg.GoblinCoatDripBladeStart, 0.5), flag);
+                        list.Add(flag ? new Source(coatedPlayer, SwarmKind.CoatLeft, 3, sizeMin, home, 0.18, 0.1, HeldInView: true) : new Source(coatedPlayer, SwarmKind.Coat, 3, sizeMin, home, 0.18, 0.1, HeldInView: true));
+                    }
+                }
+            }
+        }
+        return list;
+    }
+
+    private Source FesterSource(Entity target, EntityPlayer self, double sizeMin, RFMechanicsConfig cfg)
+    {
+        double num = GoblinFester.FliesRadius(target);
+        if (!cfg.EnableGoblinFesterCue || !GoblinFesterRules.WithinRange(target.Pos.XYZ.SquareDistanceTo(self.Pos.XYZ), GoblinFesterRules.FlyRange(cfg.GoblinFesterFlyRange)))
+        {
+            return Body(target, SwarmKind.Fester, 5, sizeMin, num, cfg);
+        }
+        double bodyHeight = Math.Clamp(((double?)target.CollisionBox?.Y2) ?? 0.9, 0.3, 3.0);
+        return Body(target, SwarmKind.Fester, GoblinFesterRules.FlyCount(cfg.GoblinFesterFlyCount), GoblinFesterRules.FlySize(cfg.GoblinFesterFlySize), GoblinFesterRules.SwarmRadius(num, cfg.GoblinFesterSwarmScale), cfg) with
+        {
+            Vertical = GoblinFesterRules.SwarmVertical(bodyHeight)
+        };
+    }
+
+    private Source Body(Entity entity, SwarmKind kind, int count, double size, double radius, RFMechanicsConfig cfg)
+    {
+        double num = Math.Clamp(((double?)entity.CollisionBox?.Y2) ?? 0.9, 0.3, 3.0);
+        double num2 = 0.6;
+        double speedFactor = 1.0;
+        double num3 = Math.Min(num * 0.4, Safe(cfg.GoblinSpitFliesVerticalExtent, 0.45, 0.1, 1.0));
+        if (kind == SwarmKind.Charge && cfg.EnableGoblinNest && GoblinRotAuraState.ReadNest(entity))
+        {
+            num2 = GoblinNestRules.FlyHeight(cfg.GoblinNestFlyHeight);
+            num3 = Math.Min(num3, num * num2);
+            speedFactor = GoblinNestRules.FlySpeedFactor(nesting: true, cfg.GoblinNestFlySpeedFactor);
+        }
+        Vec3d home = entity.Pos.XYZ.AddCopy(0.0, num * num2, 0.0);
+        return new Source(entity, kind, count, size, home, radius, num3, HeldInView: false, speedFactor);
+    }
+
+    private void Move(Fly fly, Swarm swarm, Source source, double dt, RFMechanicsConfig cfg)
     {
         fly.Clock += dt;
         fly.Retarget -= dt;
-        double distance = fly.Position.DistanceTo(home);
-        if (fly.Retarget <= 0 || fly.Position.SquareDistanceTo(fly.Target) < 0.025 || distance > radius * 1.5)
+        double radius = source.Radius;
+        double num = fly.Position.DistanceTo(source.Home);
+        if (fly.Retarget <= 0.0 || (double)fly.Position.SquareDistanceTo(fly.Target) < Math.Min(0.025, 0.025 * radius) || num > radius * 1.5)
         {
-            fly.Target = ChooseTarget(home, radius, vertical, goblin, size);
-            fly.Speed = Safe(cfg.GoblinSpitFliesSpeed, 2.2, 0.1, 5) * (0.65 + random.NextDouble() * 0.7);
-            fly.Retarget = Safe(cfg.GoblinSpitFliesRetargetSeconds, 0.6, 0.1, 5) * (0.75 + random.NextDouble() * 0.5);
+            fly.Target = ChooseTarget(source);
+            double num2 = Math.Clamp(radius / 1.1, 0.35, 1.0);
+            fly.Speed = Safe(cfg.GoblinSpitFliesSpeed, 2.2, 0.1, 5.0) * num2 * source.SpeedFactor * (0.65 + random.NextDouble() * 0.7);
+            fly.Retarget = Safe(cfg.GoblinSpitFliesRetargetSeconds, 0.6, 0.1, 5.0) * (0.75 + random.NextDouble() * 0.5);
         }
-        Vec3d direction = fly.Target - fly.Position;
-        double length = direction.Length();
-        if (length > 0.001) direction *= 1 / length;
-        // Independent steering, mild lateral weaving and separation keep a readable swarm.
-        double weave = Math.Sin(fly.Clock * 2.0 + fly.Phase) * 0.22;
-        direction += new Vec3d(-direction.Z * weave, Math.Sin(fly.Clock * 1.6 + fly.Phase) * 0.12, direction.X * weave);
-        foreach (Fly other in swarm.Flies)
+        Vec3d vec3d = fly.Target - fly.Position;
+        double num3 = vec3d.Length();
+        if (num3 > 0.001)
         {
-            if (ReferenceEquals(fly, other)) continue;
-            Vec3d away = fly.Position - other.Position;
-            double separation = away.Length();
-            if (separation > 0.001 && separation < 0.22) direction += away * ((0.22 - separation) / (0.22 * separation));
+            vec3d *= 1.0 / num3;
         }
-        length = direction.Length();
-        if (length > 0.001) direction *= 1 / length;
-        // Catch up under locomotion by steering faster, never translating with the model.
-        double speed = Math.Min(6, fly.Speed + Math.Max(0, distance - radius * 1.5) * 2);
-        fly.Velocity += (direction * speed - fly.Velocity) * (1 - Math.Exp(-dt * 7));
-        // Small steps prevent tunnelling through a wall during catch-up or a slow frame.
-        int steps = Math.Max(1, (int)Math.Ceiling(fly.Velocity.Length() * dt / 0.04));
-        for (int step = 0; step < steps; step++)
+        double num4 = Math.Sin(fly.Clock * 2.0 + fly.Phase) * 0.22;
+        vec3d += new Vec3d((0.0 - vec3d.Z) * num4, Math.Sin(fly.Clock * 1.6 + fly.Phase) * 0.12, vec3d.X * num4);
+        double num5 = Math.Min(0.22, radius * 0.5);
+        foreach (Fly fly2 in swarm.Flies)
         {
-            Vec3d next = fly.Position + fly.Velocity * (dt / steps);
-            if (Passable(next, goblin, size)) { fly.Position = next; continue; }
+            if (fly != fly2)
+            {
+                Vec3d vec3d2 = fly.Position - fly2.Position;
+                double num6 = vec3d2.Length();
+                if (num6 > 0.001 && num6 < num5)
+                {
+                    vec3d += vec3d2 * ((num5 - num6) / (num5 * num6));
+                }
+            }
+        }
+        num3 = vec3d.Length();
+        if (num3 > 0.001)
+        {
+            vec3d *= 1.0 / num3;
+        }
+        double num7 = Math.Min(6.0, fly.Speed + Math.Max(0.0, num - radius * 1.5) * 2.0);
+        fly.Velocity += (vec3d * num7 - fly.Velocity) * (1.0 - Math.Exp((0.0 - dt) * 7.0));
+        int num8 = Math.Max(1, (int)Math.Ceiling(fly.Velocity.Length() * dt / 0.04));
+        for (int i = 0; i < num8; i++)
+        {
+            Vec3d vec3d3 = fly.Position + fly.Velocity * (dt / (double)num8);
+            if (Passable(vec3d3, source))
+            {
+                fly.Position = vec3d3;
+                continue;
+            }
             fly.Velocity *= -0.5;
-            fly.Retarget = 0;
+            fly.Retarget = 0.0;
             break;
         }
     }
 
-    private Vec3d ChooseTarget(Vec3d home, double radius, double vertical, EntityPlayer goblin, double size)
+    private Vec3d ChooseTarget(Source source)
     {
-        Vec3d result = home;
-        for (int attempt = 0; attempt < 16; attempt++)
+        Vec3d vec3d = source.Home;
+        for (int i = 0; i < 16; i++)
         {
-            double angle = random.NextDouble() * Math.PI * 2;
-            double reach = radius * (0.6 + random.NextDouble() * 0.4);
-            result = home.AddCopy(Math.Cos(angle) * reach, (random.NextDouble() * 2 - 1) * vertical, Math.Sin(angle) * reach);
-            if (Passable(result, goblin, size)) return result;
-        }
-        return result;
-    }
-
-    private bool Passable(Vec3d point, EntityPlayer goblin, double size)
-    {
-        Vec3d local = point - goblin.Pos.XYZ;
-        var box = goblin.CollisionBox;
-        if (box != null && local.X >= box.X1 - size && local.X <= box.X2 + size
-            && local.Y >= box.Y1 - size && local.Y <= box.Y2 + size
-            && local.Z >= box.Z1 - size && local.Z <= box.Z2 + size) return false;
-        var pos = new BlockPos((int)Math.Floor(point.X), (int)Math.Floor(point.Y), (int)Math.Floor(point.Z), goblin.Pos.Dimension);
-        var block = capi.World.BlockAccessor.GetBlock(pos);
-        return block.Id == 0 || block.GetCollisionBoxes(capi.World.BlockAccessor, pos)?.Length is not > 0;
-    }
-
-    private void Render(List<Vec3d> flies, Vec3d origin, Vec3d camera, float size)
-    {
-        if (flies.Count == 0 || shader == null) return;
-        texture = texture < 0 ? capi.Render.GetOrLoadTexture(new AssetLocation("rfmechanics", "entity/rotflies/fly.png")) : texture;
-        flies.Sort((a, b) => b.SquareDistanceTo(camera).CompareTo(a.SquareDistanceTo(camera)));
-        var render = capi.Render;
-        var previous = render.CurrentActiveShader;
-        previous?.Stop();
-        render.GLEnableDepthTest();
-        render.GLDepthMask(false);
-        render.GlToggleBlend(true);
-        try
-        {
-            shader.Use();
-            shader.UniformMatrix("projectionMatrix", render.CurrentProjectionMatrix);
-            shader.BindTexture2D("tex2d", texture, 0);
-            shader.Uniform("rgbaTint", new Vec4f(1, 1, 1, 1));
-            shader.Uniform("opacity", 1f);
-            foreach (Vec3d point in flies)
+            double num = random.NextDouble() * Math.PI * 2.0;
+            double num2 = source.Radius * (0.6 + random.NextDouble() * 0.4);
+            vec3d = source.Home.AddCopy(Math.Cos(num) * num2, (random.NextDouble() * 2.0 - 1.0) * source.Vertical, Math.Sin(num) * num2);
+            if (Passable(vec3d, source))
             {
-                Vec3d p = point - origin;
-                matrix.Identity().Translate((float)p.X, (float)p.Y, (float)p.Z);
-                matrix.ReverseMul(render.CameraMatrixOriginf);
-                // Original spherical billboard orientation, preserving the crossed silhouette.
-                matrix.Values[0] = matrix.Values[5] = matrix.Values[10] = 1;
-                matrix.Values[1] = matrix.Values[2] = matrix.Values[4] = 0;
-                matrix.Values[6] = matrix.Values[8] = matrix.Values[9] = 0;
-                matrix.Scale(size / 2, size / 2, size / 2);
-                shader.UniformMatrix("modelViewMatrix", matrix.Values);
-                render.RenderMesh(mesh);
+                return vec3d;
             }
         }
-        finally
+        return vec3d;
+    }
+
+    private bool Passable(Vec3d point, Source source)
+    {
+        Entity entity = source.Entity;
+        if (source.Kind != SwarmKind.Coat && source.Kind != SwarmKind.CoatLeft)
         {
-            shader.Stop();
-            render.GLDepthMask(true);
-            render.GlToggleBlend(false);
-            previous?.Use();
+            Vec3d vec3d = point - entity.Pos.XYZ;
+            Cuboidf collisionBox = entity.CollisionBox;
+            double size = source.Size;
+            if (collisionBox != null && vec3d.X >= (double)collisionBox.X1 - size && vec3d.X <= (double)collisionBox.X2 + size && vec3d.Y >= (double)collisionBox.Y1 - size && vec3d.Y <= (double)collisionBox.Y2 + size && vec3d.Z >= (double)collisionBox.Z1 - size && vec3d.Z <= (double)collisionBox.Z2 + size)
+            {
+                return false;
+            }
         }
+        BlockPos pos = new BlockPos((int)Math.Floor(point.X), (int)Math.Floor(point.Y), (int)Math.Floor(point.Z), entity.Pos.Dimension);
+        Block block = capi.World.BlockAccessor.GetBlock(pos);
+        if (block.Id != 0)
+        {
+            int? num = block.GetCollisionBoxes(capi.World.BlockAccessor, pos)?.Length;
+            return !num.HasValue || num.GetValueOrDefault() <= 0;
+        }
+        return true;
     }
 
     private static double Safe(double value, double fallback, double min, double max) => GoblinAuraMath.FiniteClamp(value, fallback, min, max);
@@ -246,9 +352,6 @@ internal sealed class GoblinSpitFliesRenderer : IRenderer
     public void Dispose()
     {
         capi.Event.UnregisterRenderer(this, EnumRenderStage.Opaque);
-        capi.Event.ReloadShader -= LoadShader;
         swarms.Clear();
-        mesh.Dispose();
-        shader?.Dispose();
     }
 }

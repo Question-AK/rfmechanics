@@ -4,6 +4,7 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
 using Vintagestory.GameContent;
+using System.Runtime.CompilerServices;
 
 namespace rfmechanics
 {
@@ -33,34 +34,48 @@ namespace rfmechanics
 
         private static readonly ClimbCornerTraversal corners = new();
 
-        [HarmonyPatch(nameof(EntityBehaviorControlledPhysics.MotionAndCollision))]
+        private static readonly ConditionalWeakTable<Entity, StrongBox<long>> gripReleaseUntil = new ConditionalWeakTable<Entity, StrongBox<long>>();
+
+        [HarmonyPatch("MotionAndCollision")]
         [HarmonyPostfix]
         public static void MotionAndCollisionPostfix(EntityBehaviorControlledPhysics __instance, EntityPos pos, EntityControls controls, float dt)
         {
             try
             {
-                if (!TryGetGoblin(__instance, out Entity? entity)) return;
-
-                // Native ApplyTests runs after this seam, so stale climb state cannot arbitrate wall motion.
-                if (OnNativeLadder(__instance, entity!, pos, controls)) { corners.Forget(entity!); return; }
-
-                int freeHands = FreeHandCount((EntityPlayer)entity!);
-                if (freeHands == 0) corners.ForgetFreeHandGrip(entity!);
-                if (!corners.TryGetGrip(entity!, pos, BuildFilter(entity!, freeHands), CornersEnabled(), out ClimbGrip grip)) return;
-
-                float motionFactor = grip.MotionFactor;
-                if (controls.Jump)
+                if (!TryGetGoblin(__instance, out Entity entity))
                 {
-                    pos.Motion.Y = __instance.climbDownSpeed * dt * 60f * motionFactor; // vanilla naming is inverted: Jump = ascend
+                    return;
                 }
-                else if (controls.Sneak)
+                if (GripReleased(entity))
                 {
-                    pos.Motion.Y = Math.Max(-__instance.climbUpSpeed * motionFactor, pos.Motion.Y - __instance.climbUpSpeed * motionFactor); // Sneak = descend
+                    corners.Forget(entity);
+                    return;
                 }
-                else
+                if (OnNativeLadder(__instance, entity, pos, controls))
                 {
-                    // Cancels whatever gravity/other modules already applied to Motion.Y this tick -- runs after those modules, not instead of them.
-                    pos.Motion.Y = 0;
+                    corners.Forget(entity);
+                    return;
+                }
+                int num = FreeHandCount((EntityPlayer)entity);
+                if (num == 0)
+                {
+                    corners.ForgetFreeHandGrip(entity);
+                }
+                if (corners.TryGetGrip(entity, pos, BuildFilter(entity, num), CornersEnabled(), out var grip))
+                {
+                    float motionFactor = grip.MotionFactor;
+                    if (controls.Jump)
+                    {
+                        pos.Motion.Y = __instance.climbDownSpeed * dt * 60f * motionFactor;
+                    }
+                    else if (controls.Sneak)
+                    {
+                        pos.Motion.Y = Math.Max((0f - __instance.climbUpSpeed) * motionFactor, pos.Motion.Y - (double)(__instance.climbUpSpeed * motionFactor));
+                    }
+                    else
+                    {
+                        pos.Motion.Y = 0.0;
+                    }
                 }
             }
             catch (Exception ex)
@@ -69,22 +84,34 @@ namespace rfmechanics
             }
         }
 
-        [HarmonyPatch(nameof(EntityBehaviorControlledPhysics.ApplyTests))]
+        [HarmonyPatch("ApplyTests")]
         [HarmonyPostfix]
         public static void ApplyTestsPostfix(EntityBehaviorControlledPhysics __instance, EntityPos pos, EntityControls controls)
         {
             try
             {
-                if (!TryGetGoblin(__instance, out Entity? entity)) return;
-                int freeHands = FreeHandCount((EntityPlayer)entity!);
-                if (freeHands == 0) corners.ForgetFreeHandGrip(entity!);
-
-                // A ladder or trunk grip is not a wall grip, so it must not leave a corner window
-                // armed to suspend gravity after the goblin steps off it.
-                if (controls.IsClimbing) { corners.Forget(entity!); return; }
-
-                corners.Update(entity!, pos, controls, BuildFilter(entity!, freeHands), CornersEnabled(),
-                    RFMechanicsModSystem.Config?.GoblinCornerGraceTicks ?? 0);
+                if (!TryGetGoblin(__instance, out Entity entity))
+                {
+                    return;
+                }
+                if (GripReleased(entity))
+                {
+                    corners.Forget(entity);
+                    return;
+                }
+                int num = FreeHandCount((EntityPlayer)entity);
+                if (num == 0)
+                {
+                    corners.ForgetFreeHandGrip(entity);
+                }
+                if (controls.IsClimbing)
+                {
+                    corners.Forget(entity);
+                }
+                else
+                {
+                    corners.Update(entity, pos, controls, BuildFilter(entity, num), CornersEnabled(), RFMechanicsModSystem.Config?.GoblinCornerGraceTicks ?? 0);
+                }
             }
             catch (Exception ex)
             {
@@ -178,31 +205,64 @@ namespace rfmechanics
         /// miss. Rebuilt per tick because the Clamber stance can drop rock and earth mid-climb.</summary>
         private static GoblinClimbFilter? BuildFilter(Entity entity, int freeHands)
         {
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null) return null;
-
-            bool wallAllowed = GoblinClamberStance.AllowsWallClimb(entity, cfg);
-            bool checkTrees = cfg.EnableGoblinTreeClimbing;
-            bool freeHandWalls = !cfg.EnableGoblinFreeHandClimbing || freeHands > 0;
-            bool checkRock = cfg.EnableGoblinRockClimbing && wallAllowed && freeHandWalls;
-            bool checkEarth = cfg.EnableGoblinEarthClimbing && wallAllowed && freeHandWalls;
-            if (!checkTrees && !checkRock && !checkEarth) return null;
-
-            float wallMotionFactor = !cfg.EnableGoblinFreeHandClimbing || freeHands >= 2
-                ? 1f
-                : (float)cfg.GoblinFreeHandOneHandWallSpeedFactor;
-            return new GoblinClimbFilter(checkTrees, checkRock, checkEarth, wallMotionFactor,
-                cfg.GoblinRockClimbCodePrefixes ?? Array.Empty<string>(),
-                cfg.GoblinEarthClimbCodes ?? Array.Empty<string>());
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null)
+            {
+                return null;
+            }
+            bool flag = GoblinClamberStance.AllowsWallClimb(entity, config);
+            bool flag2 = config.EnableGoblinTreeClimbing && (!config.EnableGoblinTreeClimbStanceOnly | flag);
+            bool flag3 = !config.EnableGoblinFreeHandClimbing || freeHands > 0;
+            bool flag4 = config.EnableGoblinRockClimbing & flag & flag3;
+            bool flag5 = config.EnableGoblinEarthClimbing & flag & flag3;
+            if (!flag2 && !flag4 && !flag5)
+            {
+                return null;
+            }
+            float wallMotionFactor = ((!config.EnableGoblinFreeHandClimbing || freeHands >= 2) ? 1f : ((float)config.GoblinFreeHandOneHandWallSpeedFactor));
+            return new GoblinClimbFilter(flag2, flag4, flag5, wallMotionFactor, config.GoblinRockClimbCodePrefixes ?? Array.Empty<string>(), config.GoblinEarthClimbCodes ?? Array.Empty<string>());
         }
 
         internal static bool IsFreeHandWallClimbing(EntityPlayer player)
             => corners.HasFreeHandGrip(player);
 
+        internal static BlockFacing? HeldWallFace(EntityPlayer player)
+        {
+            return corners.HeldFace(player);
+        }
+
+        internal static void ReleaseGrip(Entity entity, long untilMs)
+        {
+            gripReleaseUntil.AddOrUpdate(entity, new StrongBox<long>(untilMs));
+            corners.Forget(entity);
+        }
+
+        private static bool GripReleased(Entity entity)
+        {
+            if (gripReleaseUntil.TryGetValue(entity, out StrongBox<long> value))
+            {
+                return entity.World.ElapsedMilliseconds < value.Value;
+            }
+            return false;
+        }
+
         internal static int FreeHandCount(EntityPlayer player)
         {
-            int freeHands = player.RightHandItemSlot?.Empty != false ? 1 : 0;
-            return freeHands + (player.LeftHandItemSlot?.Empty != false ? 1 : 0);
+            return (HandIsFree(player, player.RightHandItemSlot) ? 1 : 0) + (HandIsFree(player, player.LeftHandItemSlot) ? 1 : 0);
+        }
+
+        private static bool HandIsFree(EntityPlayer player, ItemSlot? slot)
+        {
+            if (slot == null || slot.Empty)
+            {
+                return true;
+            }
+            RFMechanicsConfig? config = RFMechanicsModSystem.Config;
+            if (config != null && config.EnableGoblinDaggerFreeHand)
+            {
+                return GoblinDaggerMatch.IsDagger(player.World, slot.Itemstack);
+            }
+            return false;
         }
 
         private sealed class GoblinClimbFilter : IClimbBlockFilter

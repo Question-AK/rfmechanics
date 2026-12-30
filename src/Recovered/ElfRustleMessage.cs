@@ -1,0 +1,19 @@
+using ProtoBuf;
+
+namespace rfmechanics;
+
+[ProtoContract]
+public sealed class ElfRustleMessage
+{
+    [ProtoMember(1)]
+    public long EntityId;
+
+    [ProtoMember(2)]
+    public double X;
+
+    [ProtoMember(3)]
+    public double Y;
+
+    [ProtoMember(4)]
+    public double Z;
+}

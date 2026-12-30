@@ -2,14 +2,14 @@
   "type": "code",
   "modid": "rfmechanics",
   "name": "RF Mechanics",
-  "description": "Race-specific abilities: elven climbing, dwarven Ore-Song and Stonebrace, orc Thew and scent, goblin scavenging, spit and dark scouting, and half-giant wading, quarrying, carrying and throwing.",
-  "version": "1.3.1",
+  "description": "Race-specific abilities: elven climbing, dwarven Ore-Song and Stonebrace, orc bulk and scent, goblin scavenging, spit and dark scouting, half-giant wading, quarrying, carrying and throwing, frog wading, charged jumps, water hydration and Bog stance, halfling hunger states, hearth meals, silent or loud feet and packed lunch, and gnome tricks paid from a charm: Noise, False Wall, prop disguise and burst.",
+  "version": "1.10.0",
   "requiredOnClient": true,
   "dependencies": {
     "game": "1.22.6",
     "survival": "1.22.6"
   },
   "authors": [
-    "Kjol"
+    "Question"
   ]
 }

@@ -16,18 +16,15 @@ public enum HalfGiantThrowLanding
     RemoveWithoutDrops
 }
 
-public readonly struct HalfGiantCarryCandidate
+public readonly struct HalfGiantCarryCandidate(long entityId, double angleRadians, double distance, bool hasLineOfSight = true)
 {
-    public HalfGiantCarryCandidate(long entityId, double angleRadians, double distance)
-    {
-        EntityId = entityId;
-        AngleRadians = angleRadians;
-        Distance = distance;
-    }
+    public long EntityId { get; } = entityId;
 
-    public long EntityId { get; }
-    public double AngleRadians { get; }
-    public double Distance { get; }
+    public double AngleRadians { get; } = angleRadians;
+
+    public double Distance { get; } = distance;
+
+    public bool HasLineOfSight { get; } = hasLineOfSight;
 }
 
 public static class HalfGiantAnimalCarryRules
@@ -112,6 +109,15 @@ public static class HalfGiantAnimalCarryRules
         return (float)((quantityFrames - 1) / (30.0 * fullChargeSeconds));
     }
 
+    public static double ReticleSpeedMultiplier(double fullChargeSeconds)
+    {
+        if (!double.IsFinite(fullChargeSeconds) || !(fullChargeSeconds > 0.0))
+        {
+            return 1.0;
+        }
+        return 1.0 / (1.7 * fullChargeSeconds);
+    }
+
     // The quick throw keeps base speed exactly; only a full charge is multiplied.
     public static double ChargedThrowSpeed(double speed, bool isFullyCharged, double fullChargeSpeedMultiplier)
     {
@@ -170,19 +176,19 @@ public static class HalfGiantAnimalCarryRules
     // Nearest-angle wins so the candidate closest to the crosshair is preferred over a merely-closer one; ties break on distance.
     public static long? SelectNearestInCone(IEnumerable<HalfGiantCarryCandidate> candidates, double maxConeRadians)
     {
-        long? bestId = null;
-        double bestAngle = double.PositiveInfinity;
-        double bestDistance = double.PositiveInfinity;
+        long? result = null;
+        double num = double.PositiveInfinity;
+        double num2 = double.PositiveInfinity;
         foreach (HalfGiantCarryCandidate candidate in candidates)
         {
-            if (!(candidate.AngleRadians <= maxConeRadians)) continue;
-            if (candidate.AngleRadians > bestAngle) continue;
-            if (candidate.AngleRadians == bestAngle && candidate.Distance >= bestDistance) continue;
-            bestId = candidate.EntityId;
-            bestAngle = candidate.AngleRadians;
-            bestDistance = candidate.Distance;
+            if (candidate.HasLineOfSight && candidate.AngleRadians <= maxConeRadians && !(candidate.AngleRadians > num) && (candidate.AngleRadians != num || !(candidate.Distance >= num2)))
+            {
+                result = candidate.EntityId;
+                num = candidate.AngleRadians;
+                num2 = candidate.Distance;
+            }
         }
-        return bestId;
+        return result;
     }
 
     // A fresh pickup's own guard window; repeated "R" presses within it must not immediately release what was just captured.

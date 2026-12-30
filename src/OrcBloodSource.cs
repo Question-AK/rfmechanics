@@ -4,6 +4,7 @@ using System.Reflection;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.GameContent;
+using System.Collections.Generic;
 
 namespace rfmechanics;
 
@@ -31,25 +32,54 @@ internal sealed class OrcBloodSource
             }
         }
     }
-    internal bool Available => BloodTrail || Hunter;
+    internal bool Available
+    {
+        get
+        {
+            if (!BloodTrail && !Hunter)
+            {
+                RFMechanicsConfig? config = RFMechanicsModSystem.Config;
+                if (config == null || !config.EnableRend)
+                {
+                    return OwnFlag;
+                }
+            }
+            return true;
+        }
+    }
+
+    private static bool OwnFlag => RFMechanicsModSystem.Config?.EnableOrcBloodFrenzy ?? false;
     internal bool IsBleeding(Entity entity)
     {
-        if (!entity.Alive) return false;
-        if (BloodTrail && entity.GetBehavior("isBleeding")?.GetType().FullName ==
-            "BloodTrail.src.Server.EntityBleedingBehavior" && entity.WatchedAttributes.GetBool("isBleeding")) return true;
-        if (Hunter)
+        if (!entity.Alive)
         {
-            // The health marker can outlive a removed silent effect (e.g. provider
-            // disable). Require the provider's actual live effect as well as its marker.
-            if (silentEffects?.GetValue(hunter) is IDictionary map && map[entity.EntityId] is IList active)
+            return false;
+        }
+        if (OrcFrenzyRules.BleedCount(OwnFlag && OrcFrenzyRules.OwnBleedActive(entity.WatchedAttributes.GetLong("rf-orc-bleed-until", 0L), OrcState.NowMs), bloodTrail: BloodTrail && entity.GetBehavior("isBleeding")?.GetType().FullName == "BloodTrail.src.Server.EntityBleedingBehavior" && entity.WatchedAttributes.GetBool("isBleeding"), bloodedOrc: OrcState.IsBloodedOrc(entity), hunter: false) > 0)
+        {
+            return true;
+        }
+        if (Hunter && silentEffects?.GetValue(hunter) is IDictionary dictionary && dictionary[entity.EntityId] is IList list)
+        {
+            bool flag = false;
+            for (int i = 0; i < Math.Min(list.Count, 32); i++)
             {
-                bool live = false;
-                for (int i = 0; i < Math.Min(active.Count, 32); i++)
-                    if (ticksLeft?.GetValue(active[i]) is int remaining && remaining > 0) { live = true; break; }
-                var effects = entity.GetBehavior<EntityBehaviorHealth>()?.ActiveDoTEffects;
-                if (live && effects != null)
-                    foreach (var effect in effects)
-                        if (effect.EffectType == (int)EnumDamageOverTimeEffectType.Bleeding && effect.TicksLeft > 0) return true;
+                if (ticksLeft?.GetValue(list[i]) is int num && num > 0)
+                {
+                    flag = true;
+                    break;
+                }
+            }
+            List<DamageOverTimeEffect> list2 = entity.GetBehavior<EntityBehaviorHealth>()?.ActiveDoTEffects;
+            if (flag && list2 != null)
+            {
+                foreach (DamageOverTimeEffect item in list2)
+                {
+                    if (item.EffectType == 2 && item.TicksLeft > 0)
+                    {
+                        return true;
+                    }
+                }
             }
         }
         return false;

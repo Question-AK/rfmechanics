@@ -1,6 +1,12 @@
 using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using Vintagestory.API.Client;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.GameContent;
 
 namespace rfmechanics;
 
@@ -76,5 +82,27 @@ internal sealed partial class WatchfulnessRenderer
             }
         }
         reason="clear";return true;
+    }
+
+    internal WatchfulnessRenderer(ICoreClientAPI api, ElfWatchfulnessModSystem stance, ElfWispVisuals visuals)
+    {
+        this.api = api;
+        this.stance = stance;
+        this.visuals = visuals;
+        look = visuals.Current;
+        partitions = api.ModLoader.GetModSystem<EntityPartitioning>();
+        sense = api.ModLoader.GetModSystem<CardinalSenseModSystem>();
+        sync = api.ModLoader.GetModSystem<ElfWatchSyncModSystem>();
+        visitor = Visit;
+        api.Event.ReloadShader += LoadShader;
+        LoadShader();
+        shapes = new WatchfulnessShapeRenderer(api);
+        sign = new WatchfulnessPatienceSign(api);
+        core = new ElfWispCore(api);
+        sparkles = new ElfWispSparkles(api);
+        lights = new ElfWispLights(api, 64);
+        foretell = new ElfWispRainForesight(api);
+        chimes = new ElfWispChimes(api);
+        api.Event.RegisterRenderer(this, EnumRenderStage.AfterBlit, "rfwatchfulness");
     }
 }

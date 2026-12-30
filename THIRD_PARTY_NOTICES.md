@@ -31,6 +31,14 @@ Those cues have been removed from the current package. That historical renderer 
 writes outside shipped assets, under `tools/oresong/wav/legacy-v1/`. Its game-derived
 outputs still require Anego's applicable asset terms; do not redistribute its game inputs.
 
+### Gnome call audio
+
+`assets/rfmechanics/sounds/gnome/gnome-call.ogg` is a short clip of a widely circulated internet sound effect (the "gnome" meme clip), trimmed, normalised and converted to mono Vorbis. It was taken from a YouTube re-upload (https://www.youtube.com/watch?v=j3hOd7u35no, channel Sislak11). Its original author and licence are unknown, so it is not covered by the root MIT license and may not be reused under it. It is shipped at the mod owner's decision; if you are the author or hold the rights, contact the mod owner (Discord: Question) to have it credited or removed.
+
+### Orc sound assets
+
+`assets/rfmechanics/sounds/orc/` holds CC0 recordings from Freesound; the file, author, page and licence are listed in `assets/rfmechanics/sounds/orc/SOURCES.md`.
+
 ## Research references
 
 See CREDITS.md for separately distributed dependencies and technical inspiration. Those acknowledgements are not additional reuse grants.

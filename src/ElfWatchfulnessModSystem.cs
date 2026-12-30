@@ -23,8 +23,19 @@ public sealed class ElfWatchfulnessModSystem : ModSystem
     private IClientNetworkChannel? client;
     private RFMechanicsConfig config = new();
     private WatchfulnessRenderer? renderer;
+
+    private ElfWispVisuals? visuals;
     private long tick, lastSent = -1000;
     internal bool Active { get; private set; }
+
+    internal bool InStance(IPlayer player)
+    {
+        if (!(player is IServerPlayer item))
+        {
+            return Active;
+        }
+        return active.Contains(item);
+    }
 
     public override void Start(ICoreAPI api) => api.Network.RegisterChannel(Channel)
         .RegisterMessageType<WatchfulnessRequest>().RegisterMessageType<WatchfulnessReply>();
@@ -32,22 +43,17 @@ public sealed class ElfWatchfulnessModSystem : ModSystem
     public override void StartClientSide(ICoreClientAPI api)
     {
         capi = api;
-        client = api.Network.GetChannel(Channel).SetMessageHandler<WatchfulnessReply>(reply =>
+        client = api.Network.GetChannel("rfmechanics:watchfulness-v1").SetMessageHandler((WatchfulnessReply reply) =>
         {
             Active = reply.Active;
-            if (!Active) renderer?.Clear();
             api.ModLoader.GetModSystem<RaceFeedbackModSystem>().Watch(reply.Active);
         });
-        renderer = new WatchfulnessRenderer(api, this);
-        api.ChatCommands.Create("rfwatchtest")
-            .WithDescription("Show a simultaneous Watchfulness test batch on moving visible targets.")
-            .HandleWith(_ => renderer.RequestTest());
-        api.ChatCommands.Create("rfwatchpreview")
-            .WithDescription("Synthetic awareness preview at 10, 25 and 38 metres; not a detection test.")
-            .HandleWith(_ => renderer.RequestPreview(false));
-        api.ChatCommands.Create("rfwatchglimpse")
-            .WithDescription("Preview a focused living shape once, bypassing observation time only.")
-            .HandleWith(_ => renderer.RequestPreview(true));
+        visuals = new ElfWispVisuals(api);
+        renderer = new WatchfulnessRenderer(api, this, visuals);
+        ElfWispCommands.Register(api, visuals, renderer);
+        api.ChatCommands.Create("rfwatchtest").WithDescription("Show a simultaneous Watchfulness test batch on moving visible targets.").HandleWith(ElfWatchDebug.Gated(api, (TextCommandCallingArgs _) => renderer.RequestTest()));
+        api.ChatCommands.Create("rfwatchpreview").WithDescription("Synthetic awareness preview at 10, 25 and 38 metres; not a detection test.").HandleWith(ElfWatchDebug.Gated(api, (TextCommandCallingArgs _) => renderer.RequestPreview(shape: false)));
+        api.ChatCommands.Create("rfwatchglimpse").WithDescription("Preview a focused living shape once, bypassing observation time only.").HandleWith(ElfWatchDebug.Gated(api, (TextCommandCallingArgs _) => renderer.RequestPreview(shape: true)));
         api.Event.LeaveWorld += LeaveWorld;
     }
 
@@ -82,16 +88,39 @@ public sealed class ElfWatchfulnessModSystem : ModSystem
     private void Reset(IServerPlayer player) { active.Remove(player); server?.SendPacket(new WatchfulnessReply(), player); }
     private void Disconnect(IServerPlayer player) => active.Remove(player);
     private void Death(IServerPlayer player, DamageSource source) => Reset(player);
-    private void LeaveWorld() { Active = false; lastSent = -1000; renderer?.Clear(); }
+    private void LeaveWorld()
+    {
+        Active = false;
+        lastSent = -1000L;
+        renderer?.Clear();
+        visuals?.ClearForces();
+    }
     internal bool TryToggle()
     {
-        if (capi?.World.Player?.Entity?.Alive != true || client?.Connected != true
-            || RFMechanicsModSystem.Config?.EnableElfWatchfulness != true) return false;
-        long now = capi.World.ElapsedMilliseconds;
-        if (now - lastSent < 200) return true;
-        lastSent = now;
-        client.SendPacket(new WatchfulnessRequest { Active = !Active });
-        return true;
+        ICoreClientAPI? coreClientAPI = capi;
+        if (coreClientAPI != null && coreClientAPI.World.Player?.Entity?.Alive == true)
+        {
+            IClientNetworkChannel? clientNetworkChannel = client;
+            if (clientNetworkChannel != null && clientNetworkChannel.Connected)
+            {
+                ElfWatchSyncModSystem modSystem = capi.ModLoader.GetModSystem<ElfWatchSyncModSystem>();
+                if (modSystem != null && modSystem.Settings.EnableElfWatchfulness)
+                {
+                    long elapsedMilliseconds = capi.World.ElapsedMilliseconds;
+                    if (elapsedMilliseconds - lastSent < 200)
+                    {
+                        return true;
+                    }
+                    lastSent = elapsedMilliseconds;
+                    client.SendPacket(new WatchfulnessRequest
+                    {
+                        Active = !Active
+                    });
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     public override void Dispose()
     {

@@ -70,6 +70,8 @@ namespace rfmechanics
     {
         public const string ScarKey = "rfmechanics:scar";
 
+        public const string WoodHarvestKey = "rfmechanics:woodharvest";
+
         /// <summary>Leaf breaks are recorded under a second, independent moddata entry using the
         /// same ChunkScarData shape -- never merged into ScarKey's count. See
         /// RFMechanicsConfig.ChunkScarLeafBlockCodePrefixes.</summary>

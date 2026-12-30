@@ -19,6 +19,8 @@ namespace rfmechanics
             "lognarrow-grown-"
         };
 
+        private static readonly string[] placedLogPrefixes = new string[3] { "log-placed-", "logsection-placed-", "lognarrow-placed-" };
+
         private static readonly string[] branchFoliagePrefixes =
         {
             "leavesbranchy-"
@@ -47,6 +49,11 @@ namespace rfmechanics
 
         internal static bool IsLivingTrunkPath(string? path)
             => HasAnyPrefix(path, livingTrunkPrefixes);
+
+        internal static bool IsPlacedLogPath(string? path)
+        {
+            return HasAnyPrefix(path, placedLogPrefixes);
+        }
 
         internal static bool IsBranchFoliagePath(string? path)
             => path == StaticBranchFoliagePath || HasAnyPrefix(path, branchFoliagePrefixes);

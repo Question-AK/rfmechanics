@@ -3,26 +3,157 @@ using System.Collections.Generic;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
+using System.Diagnostics;
+using System.Linq;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.GameContent;
 
 namespace rfmechanics;
 
 internal sealed partial class WatchfulnessRenderer
 {
-    private const double GlimpseLife = 1.05, GlimpseFadeIn = 0.08, GlimpseFadeOut = 0.45;
-    private const double LookAwayFade = 0.36, RearmAwaySeconds = 0.3;
+    private sealed class AmbientWisp
+    {
+        internal readonly int Serial = nextAmbientSerial++;
+
+        internal readonly Vec3d Position = new Vec3d();
+
+        internal double Born;
+
+        internal double Life;
+
+        internal double Yaw;
+
+        internal double Speed;
+
+        internal double DriftSeconds = double.PositiveInfinity;
+
+        internal double LightRadius;
+
+        internal bool Shines;
+
+        internal readonly Vec3d At = new Vec3d();
+
+        internal double Phase;
+
+        internal double Fade = 1.0;
+
+        internal double FadeSeconds;
+
+        internal double Droop;
+
+        internal double LastX;
+
+        internal double LastZ;
+
+        internal double Vx;
+
+        internal double Vz;
+
+        internal bool Fading;
+
+        internal bool Summoned;
+
+        internal bool Anchor;
+
+        internal bool AnchorDrifts;
+
+        internal readonly Vec3d Home = new Vec3d();
+
+        internal Sample? Target;
+
+        internal readonly Vec3d Follow = new Vec3d();
+
+        internal double Called = -1.0;
+
+        internal double StageAt;
+
+        internal double HoverSeconds;
+
+        internal double LoopYaw;
+
+        internal double Glow = 1.0;
+
+        internal double Held;
+
+        internal double Calm;
+
+        internal double Pulse;
+
+        internal double PulseAt;
+
+        internal ElfWispAwarenessStage Stage;
+
+        internal readonly Vec3d Shift = new Vec3d();
+
+        internal ElfWispJob Job;
+
+        internal Entity? SeekEntity;
+
+        internal long SeekId;
+
+        internal double OffsetY;
+
+        internal double Side;
+
+        internal double Ahead;
+
+        internal double GapUntil;
+
+        internal double Slide;
+
+        internal bool Joined;
+
+        internal bool JoinDart;
+
+        internal int JoinGoalN;
+
+        internal double JoinGx;
+
+        internal double JoinGy;
+
+        internal double JoinGz;
+
+        internal double JoinNextAt;
+
+        internal double LeaveAt;
+
+        internal double Skew;
+
+        internal double Veil = 1.0;
+
+        internal double VeilAt;
+
+        internal bool Veiled;
+    }
+
+    
+    
     private readonly WatchfulnessShapeRenderer shapes;
     private sealed class Glimpse
     {
         internal Sample Source = null!;
-        internal double Born, FadeAt = -1;
+        internal double Born;
+
+        internal double Life;
+
+        internal double Spent;
         internal bool Traced, Submitted, PeakLogged;
     }
-    private readonly List<Glimpse> glimpses = new(2);
+    private readonly List<Glimpse> glimpses = new List<Glimpse>(12);
+
+    private readonly WatchfulnessOutline outline = new WatchfulnessOutline();
+
+    private int glimpseCap = 2;
+
+    private double glimpseLife = 1.05;
     private bool glimpseRequested;
     private double previewDeadline;
     private double focusAt;
     private bool Zooming => api.Input.MouseGrabbed && self?.GetBehavior<RFElfZoomBehavior>()?.IsObserving == true;
     private bool Tracing => now <= traceUntil || RFMechanicsModSystem.Config?.WatchfulnessDiagnostics == true;
+
+    internal bool Redesign => sync.Settings?.EnableElfWispRedesign ?? false;
     private void StartTrace() { traceUntil = api.World.ElapsedMilliseconds / 1000.0 + 6; traceBudget = 160; }
     private void Trace(string message)
     {
@@ -56,21 +187,25 @@ internal sealed partial class WatchfulnessRenderer
     }
     private double AwarenessHalfSize(Vec3d p, float[] view)
     {
-        double z = view[2]*(p.X-origin.X)+view[6]*(p.Y-origin.Y)+view[10]*(p.Z-origin.Z)+view[14];
-        // 1.3-block base diameter, at least 28 horizontal framebuffer pixels at normal range.
-        return Math.Max(0.65, 28 * Math.Max(0.01, -z) / Math.Max(1, projection[0]*api.Render.FrameWidth));
+        double num = (double)view[2] * (p.X - origin.X) + (double)view[6] * (p.Y - origin.Y) + (double)view[10] * (p.Z - origin.Z) + (double)view[14];
+        return Math.Max(look.CueMinHalfSize, look.CueMinPixels * Math.Max(0.01, 0.0 - num) / (double)Math.Max(1f, projection[0] * (float)api.Render.FrameWidth));
     }
     private bool Attention(Vec3d p, float[] view, bool grace = false)
     {
-        double x=p.X-origin.X, y=p.Y-origin.Y, z=p.Z-origin.Z;
-        double vx=view[0]*x+view[4]*y+view[8]*z+view[12];
-        double vy=view[1]*x+view[5]*y+view[9]*z+view[13];
-        double vz=view[2]*x+view[6]*y+view[10]*z+view[14];
-        double w=projection[11]*vz+projection[15];
-        if (w <= 0) return false;
-        double nx=projection[0]*vx/w/(grace ? 0.62 : 0.48);
-        double ny=projection[5]*vy/w/(grace ? 0.68 : 0.55);
-        return nx*nx+ny*ny <= 1;
+        double num = p.X - origin.X;
+        double num2 = p.Y - origin.Y;
+        double num3 = p.Z - origin.Z;
+        double num4 = (double)view[0] * num + (double)view[4] * num2 + (double)view[8] * num3 + (double)view[12];
+        double num5 = (double)view[1] * num + (double)view[5] * num2 + (double)view[9] * num3 + (double)view[13];
+        double num6 = (double)view[2] * num + (double)view[6] * num2 + (double)view[10] * num3 + (double)view[14];
+        double num7 = (double)projection[11] * num6 + (double)projection[15];
+        if (num7 <= 0.0)
+        {
+            return false;
+        }
+        double num8 = (double)projection[0] * num4 / num7 / ElfWispLookRules.AimHalfX(grace, look.Wisp.AimTolerance);
+        double num9 = (double)projection[5] * num5 / num7 / ElfWispLookRules.AimHalfY(grace, look.Wisp.AimTolerance);
+        return num8 * num8 + num9 * num9 <= 1.0;
     }
     private void TargetCentre(Sample sample)
     {
@@ -79,57 +214,91 @@ internal sealed partial class WatchfulnessRenderer
     }
     private void SampleFocus(RFMechanicsConfig cfg, float[] view)
     {
-        double dt = Math.Clamp(now-focusAt, 0, 0.15); focusAt = now;
-        if(glimpseRequested && now>previewDeadline) {glimpseRequested=false;Trace("glimpse preview expired before zoom");}
-        bool preview = glimpseRequested && Zooming && api.Input.MouseGrabbed;
-        if(preview) {glimpseRequested=false;StartTrace();}
-        int checkedTargets = 0, added = 0;
-        double required = Setting(cfg.WatchfulnessObservationSeconds, 2, 0.5, 10);
-        foreach (var sample in samples.Values)
+        double num = Math.Clamp(now - focusAt, 0.0, 0.15);
+        focusAt = now;
+        if (glimpseRequested && now > previewDeadline)
         {
-            if (!Valid(sample.Entity)) { sample.Observation = 0; continue; }
-            TargetCentre(sample);
-            // A completed discovery stays latched while the target remains in attention.
-            // Brief jitter, a wall occluding it, or releasing/re-holding zoom cannot rearm it.
-            // Process gaze loss even without zoom, so looking away naturally rearms discovery.
-            if (sample.NeedsLookAway)
+            glimpseRequested = false;
+            Trace("glimpse preview expired before zoom");
+        }
+        bool flag = glimpseRequested && Zooming && api.Input.MouseGrabbed;
+        if (flag)
+        {
+            glimpseRequested = false;
+            StartTrace();
+        }
+        int num2 = 0;
+        int num3 = 0;
+        double num4 = WatchfulnessPatienceRules.ObservationSeconds(cfg.WatchfulnessObservationSeconds, cfg.ElfPatienceObservationSeconds, patienceRamp);
+        foreach (Sample sample in samples.Values)
+        {
+            if (!Valid(sample.Entity))
             {
-                sample.Observation = 0;
-                sample.AwaySeconds = api.Input.MouseGrabbed && !Attention(point, view, true)
-                    ? sample.AwaySeconds + dt : 0;
-                if (sample.AwaySeconds >= RearmAwaySeconds)
-                {
-                    sample.NeedsLookAway = false; sample.AwaySeconds = 0;
-                    Trace("discovery rearmed after attention left target; fresh observation required");
-                }
-                else if (!preview) continue;
-            }
-            if (!Zooming) { sample.Observation = 0; continue; }
-            if (glimpses.Exists(g => ReferenceEquals(g.Source, sample))) { sample.Observation = 0; continue; }
-            bool focused = Attention(point, view) && point.SquareDistanceTo(body) <= radius*radius;
-            if (!focused || checkedTargets >= 8)
-            {
-                // Two seconds of stored progress expires within one second away; no indefinite bank.
-                sample.Observation = Math.Max(0, sample.Observation - dt*2);
+                sample.Observation = 0.0;
                 continue;
             }
-            checkedTargets++;
-            if (!ClearRay(point.X, point.Y, point.Z)) { sample.Observation = 0; continue; }
-            sample.Observation += dt;
-            if ((!preview && sample.Observation < required) || glimpses.Count >= 2) continue;
-            sample.Observation = 0;
-            if (!shapes.CanDraw(sample.Entity)) { Trace("discovery unavailable: renderer/mesh/animation unsupported or not ready"); continue; }
-            if (!ShapeVisible(sample, out _, out _, out _)) { Trace("discovery withheld: solid viewing volume or occlusion budget"); continue; }
-            var glimpse = new Glimpse { Source = sample, Born = now, Traced = Tracing };
-            sample.NeedsLookAway = true; sample.AwaySeconds = 0;
-            glimpses.Add(glimpse); added++;
-            if (!preview) api.ModLoader.GetModSystem<RaceFeedbackModSystem>().Discovered();
-            if (glimpse.Traced) Trace($"glimpse emitted preview={preview}, observation={required:0.0}s, distance={point.DistanceTo(body):0.0}m");
+            TargetCentre(sample);
+            if (!Zooming)
+            {
+                sample.Observation = 0.0;
+                continue;
+            }
+            if (glimpses.Exists((Glimpse g) => g.Source == sample))
+            {
+                sample.Observation = 0.0;
+                continue;
+            }
+            if (!Attention(point, view) || !((double)point.SquareDistanceTo(body) <= radius * radius) || num2 >= 8)
+            {
+                sample.Observation = Math.Max(0.0, sample.Observation - num * 2.0);
+                continue;
+            }
+            num2++;
+            if (!ClearRay(point.X, point.Y, point.Z))
+            {
+                sample.Observation = 0.0;
+                continue;
+            }
+            sample.Observation += num;
+            if ((!flag && sample.Observation < num4) || glimpses.Count >= glimpseCap)
+            {
+                continue;
+            }
+            sample.Observation = 0.0;
+            if (!shapes.CanDraw(sample.Entity))
+            {
+                Trace("discovery unavailable: renderer/mesh/animation unsupported or not ready");
+                continue;
+            }
+            if (!ShapeVisible(sample, out Vec3f _, out Vec3f _, out string _))
+            {
+                Trace("discovery withheld: solid viewing volume or occlusion budget");
+                continue;
+            }
+            Glimpse glimpse = new Glimpse
+            {
+                Source = sample,
+                Born = now,
+                Life = glimpseLife,
+                Traced = Tracing
+            };
+            glimpses.Add(glimpse);
+            num3++;
+            if (!flag)
+            {
+                spotted.Add(sample.Entity.EntityId);
+                api.ModLoader.GetModSystem<RaceFeedbackModSystem>().Discovered();
+            }
+            if (glimpse.Traced)
+            {
+                Trace($"glimpse emitted preview={flag}, observation={num4:0.0}s, distance={point.DistanceTo(body):0.0}m");
+            }
         }
-        if (preview)
+        if (flag)
         {
-            string result=$"GLIMPSE PREVIEW: {added} emitted, {checkedTargets} focused candidates checked; retained/submitted evidence is in client log. No normal observation validation.";
-            api.ShowChatMessage(result); Trace(result);
+            string message = $"GLIMPSE PREVIEW: {num3} emitted, {num2} focused candidates checked; retained/submitted evidence is in client log. No normal observation validation.";
+            api.ShowChatMessage(message);
+            Trace(message);
         }
     }
     private bool ShapeVisible(Sample sample, out Vec3f clipMin, out Vec3f clipMax, out string reason)
@@ -146,33 +315,77 @@ internal sealed partial class WatchfulnessRenderer
     }
     private void DrawGlimpses(float[] view, float dt)
     {
-        for (int i=glimpses.Count-1; i>=0; i--)
+        bool flag = Redesign && glimpses.Count > 0;
+        if (flag)
         {
-            var g=glimpses[i]; var e=g.Source.Entity;
-            TargetCentre(g.Source);
-            string? reason = !Valid(e) ? "invalid/dead/despawned" : null;
-            if (g.Source.Position.SquareDistanceTo(e.Pos.X,e.Pos.InternalY,e.Pos.Z)>4) reason="teleport";
-            if (point.SquareDistanceTo(body)>radius*radius) reason="range";
-            if (now-g.Born>=GlimpseLife) reason="expired";
-            if (!Zooming || !Attention(point,view,true)) { if(g.FadeAt<0) g.FadeAt=now; }
-            if (g.FadeAt>=0 && now-g.FadeAt>=LookAwayFade) reason="attention fade";
-            if (!OnScreen(point,view)) reason="off-screen";
-            Vec3f min=new(), max=new();
-            if (reason == null && !ShapeVisible(g.Source,out min,out max,out string blocked)) reason=blocked;
-            if (reason != null)
+            PrepareWisp(sync.Settings);
+        }
+        for (int num = glimpses.Count - 1; num >= 0; num--)
+        {
+            Glimpse glimpse = glimpses[num];
+            Entity entity = glimpse.Source.Entity;
+            TargetCentre(glimpse.Source);
+            string text = ((!Valid(entity)) ? "invalid/dead/despawned" : null);
+            if (glimpse.Source.Position.SquareDistanceTo(entity.Pos.X, entity.Pos.InternalY, entity.Pos.Z) > 4f)
             {
-                if(g.Traced) Trace($"glimpse retired={reason}, submitted={g.Submitted}, age={now-g.Born:0.000}s");
-                glimpses.RemoveAt(i); g.Source.Observation=0; continue;
+                text = "teleport";
             }
-            float alpha=(float)(0.30 * Math.Min(1,(now-g.Born)/GlimpseFadeIn) * SmoothFade((GlimpseLife-(now-g.Born))/GlimpseFadeOut));
-            if(g.FadeAt>=0) alpha *= (float)SmoothFade(1-(now-g.FadeAt)/LookAwayFade);
-            bool submitted=shapes.Draw(e,view,projection,min,max,alpha);
-            if(g.Traced && (!g.Submitted || (!g.PeakLogged && now-g.Born>=0.2)))
+            if ((double)point.SquareDistanceTo(body) > radius * radius)
             {
-                Trace($"glimpse retained -> submitted={submitted}, alpha={alpha:0.000}, {ProjectedBounds(min,max,view)}, geometry=animated entity mesh, framebuffer visibility unverified");
-                if(now-g.Born>=0.2) g.PeakLogged=true;
+                text = "range";
             }
-            g.Submitted |= submitted;
+            if (Zooming && Attention(point, view, grace: true))
+            {
+                glimpse.Spent = 0.0;
+            }
+            else
+            {
+                glimpse.Spent += Math.Max(0f, Math.Min(dt, 0.25f));
+            }
+            if (glimpse.Spent >= glimpse.Life)
+            {
+                text = "expired";
+            }
+            if (!OnScreen(point, view))
+            {
+                text = "off-screen";
+            }
+            Vec3f clipMin = new Vec3f();
+            Vec3f clipMax = new Vec3f();
+            if (text == null && !ShapeVisible(glimpse.Source, out clipMin, out clipMax, out string reason))
+            {
+                text = reason;
+            }
+            if (text != null)
+            {
+                if (glimpse.Traced)
+                {
+                    Trace($"glimpse retired={text}, submitted={glimpse.Submitted}, age={now - glimpse.Born:0.000}s");
+                }
+                glimpses.RemoveAt(num);
+                glimpse.Source.Observation = 0.0;
+            }
+            else
+            {
+                float num2 = (float)((flag ? (look.OutlineAlpha * wispLook.HaloAlpha) : look.GlimpseAlpha) * Math.Min(1.0, (now - glimpse.Born) / look.GlimpseFadeIn) * SmoothFade((glimpse.Life - glimpse.Spent) / look.GlimpseFadeOut));
+                if (flag)
+                {
+                    outline.Colour.Set((float)wispLook.HaloR / 255f, (float)wispLook.HaloG / 255f, (float)wispLook.HaloB / 255f);
+                    outline.Centre.Set((float)(point.X - origin.X), (float)(point.Y - origin.Y), (float)(point.Z - origin.Z));
+                    outline.Eye.Set((float)(camera.X - origin.X), (float)(camera.Y - origin.Y), (float)(camera.Z - origin.Z));
+                    outline.Time = (float)(now - glimpse.Born);
+                }
+                bool flag2 = shapes.Draw(entity, view, projection, clipMin, clipMax, num2, look, flag ? outline : null);
+                if (glimpse.Traced && (!glimpse.Submitted || (!glimpse.PeakLogged && now - glimpse.Born >= 0.2)))
+                {
+                    Trace($"glimpse retained -> submitted={flag2}, alpha={num2:0.000}, {ProjectedBounds(clipMin, clipMax, view)}, geometry=animated entity mesh, framebuffer visibility unverified");
+                    if (now - glimpse.Born >= 0.2)
+                    {
+                        glimpse.PeakLogged = true;
+                    }
+                }
+                glimpse.Submitted |= flag2;
+            }
         }
     }
     private static double SmoothFade(double remaining)

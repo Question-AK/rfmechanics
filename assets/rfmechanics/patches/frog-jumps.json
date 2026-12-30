@@ -1,0 +1,375 @@
+[
+  {
+    "file": "game:entities/humanoid/player.json",
+    "op": "add",
+    "path": "/client/animations/-",
+    "value": {
+      "code": "rffrogsquat",
+      "animation": "rffrogsquat",
+      "blendMode": "Average",
+      "weight": 10,
+      "animationSpeed": 1
+    }
+  },
+  {
+    "file": "game:shapes/entity/humanoid/seraph-faceless.json",
+    "op": "add",
+    "path": "/animations/-",
+    "value": {
+      "name": "RfFrogSquat",
+      "code": "rffrogsquat",
+      "quantityframes": 13,
+      "onActivityStopped": "EaseOut",
+      "onAnimationEnd": "Hold",
+      "keyframes": [
+        {
+          "frame": 0,
+          "elements": {
+            "LowerTorso": {
+              "offsetX": 0,
+              "offsetY": 0,
+              "offsetZ": 0,
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperTorso": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "Head": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "LowerArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "LowerArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "LowerFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "LowerFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            }
+          }
+        },
+        {
+          "frame": 12,
+          "elements": {
+            "LowerTorso": {
+              "offsetX": 0,
+              "offsetY": -8,
+              "offsetZ": 0,
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -10
+            },
+            "UpperTorso": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 34
+            },
+            "Head": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -24
+            },
+            "UpperArmL": {
+              "rotationX": 10,
+              "rotationY": 0,
+              "rotationZ": -50
+            },
+            "UpperArmR": {
+              "rotationX": -10,
+              "rotationY": 0,
+              "rotationZ": -50
+            },
+            "LowerArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -18
+            },
+            "LowerArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -18
+            },
+            "UpperFootL": {
+              "rotationX": 0,
+              "rotationY": 40,
+              "rotationZ": -84
+            },
+            "UpperFootR": {
+              "rotationX": 0,
+              "rotationY": -40,
+              "rotationZ": -84
+            },
+            "LowerFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 138
+            },
+            "LowerFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 138
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "file": "game:entities/humanoid/player.json",
+    "op": "add",
+    "path": "/client/animations/-",
+    "value": {
+      "code": "rffroglean",
+      "animation": "rffroglean",
+      "blendMode": "Add",
+      "animationSpeed": 1
+    }
+  },
+  {
+    "file": "game:shapes/entity/humanoid/seraph-faceless.json",
+    "op": "add",
+    "path": "/animations/-",
+    "value": {
+      "name": "RfFrogLean",
+      "code": "rffroglean",
+      "quantityframes": 10,
+      "onActivityStopped": "EaseOut",
+      "onAnimationEnd": "Hold",
+      "keyframes": [
+        {
+          "frame": 0,
+          "elements": {
+            "UpperTorso": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "Head": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            }
+          }
+        },
+        {
+          "frame": 9,
+          "elements": {
+            "UpperTorso": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 26
+            },
+            "Head": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -12
+            },
+            "UpperArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 28
+            },
+            "UpperArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 28
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "file": "game:entities/humanoid/player.json",
+    "op": "add",
+    "path": "/client/animations/-",
+    "value": {
+      "code": "rffrogleap",
+      "animation": "rffrogleap",
+      "blendMode": "Average",
+      "weight": 10,
+      "animationSpeed": 1.5
+    }
+  },
+  {
+    "file": "game:shapes/entity/humanoid/seraph-faceless.json",
+    "op": "add",
+    "path": "/animations/-",
+    "value": {
+      "name": "RfFrogLeap",
+      "code": "rffrogleap",
+      "quantityframes": 8,
+      "onActivityStopped": "EaseOut",
+      "onAnimationEnd": "Hold",
+      "keyframes": [
+        {
+          "frame": 0,
+          "elements": {
+            "LowerTorso": {
+              "offsetX": 0,
+              "offsetY": -5,
+              "offsetZ": 0
+            },
+            "UpperTorso": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 20
+            },
+            "Head": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -10
+            },
+            "UpperArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 20
+            },
+            "UpperArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 20
+            },
+            "LowerArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "LowerArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 0
+            },
+            "UpperFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -55
+            },
+            "UpperFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -55
+            },
+            "LowerFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 85
+            },
+            "LowerFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 85
+            }
+          }
+        },
+        {
+          "frame": 7,
+          "elements": {
+            "LowerTorso": {
+              "offsetX": 0,
+              "offsetY": 0,
+              "offsetZ": 0
+            },
+            "UpperTorso": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 22
+            },
+            "Head": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -18
+            },
+            "UpperArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -140
+            },
+            "UpperArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -140
+            },
+            "LowerArmL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -10
+            },
+            "LowerArmR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": -10
+            },
+            "UpperFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 22
+            },
+            "UpperFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 22
+            },
+            "LowerFootL": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 25
+            },
+            "LowerFootR": {
+              "rotationX": 0,
+              "rotationY": 0,
+              "rotationZ": 25
+            }
+          }
+        }
+      ]
+    }
+  }
+]

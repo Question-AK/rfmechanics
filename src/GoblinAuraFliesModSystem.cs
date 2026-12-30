@@ -8,6 +8,9 @@ public class GoblinAuraFliesModSystem : ModSystem
 {
     private GoblinFlyRenderer? renderer;
     public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
-    public override void StartClientSide(ICoreClientAPI api) => renderer = new GoblinFlyRenderer(api);
+    public override void StartClientSide(ICoreClientAPI api)
+    {
+        renderer = new GoblinFlyRenderer(api, api.ModLoader.GetModSystem<GoblinSpitFliesModSystem>().SpritesFor(api));
+    }
     public override void Dispose() { renderer?.Dispose(); base.Dispose(); }
 }

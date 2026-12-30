@@ -2,6 +2,7 @@ using System;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
+using System.Collections.Generic;
 
 namespace rfmechanics
 {
@@ -40,23 +41,23 @@ namespace rfmechanics
         private float targetFovMult = 1f;
         private float zoomKeyHeldMs;
 
+        private bool chordLatched;
+
+        private readonly List<int> otherBindingMasks = new List<int>();
+
         public RFElfZoomBehavior(Entity entity) : base(entity) { }
 
         public override string PropertyName() => "rfelfzoom";
 
         public override void OnGameTick(float deltaTime)
         {
-            if (entity.World.Side != EnumAppSide.Client) return;
-            if (entity.World is not IClientWorldAccessor clientWorld || clientWorld.Player?.Entity != entity) return;
-
-            var cfg = RFMechanicsModSystem.Config;
-            double transitionMs = cfg?.ElfZoomTransitionMs ?? 400.0;
-
-            targetFovMult = (cfg != null && cfg.EnableElfZoom && EvaluateWantsZoom(cfg, deltaTime))
-                ? (float)cfg.ElfZoomFovMult
-                : 1f;
-
-            StepTowardTarget(deltaTime, transitionMs);
+            if (entity.World.Side == EnumAppSide.Client && entity.World is IClientWorldAccessor { Player: var player } && player?.Entity == entity)
+            {
+                RFMechanicsConfig config = RFMechanicsModSystem.Config;
+                bool flag = config != null && EvaluateWantsZoom(config, deltaTime);
+                targetFovMult = (((config?.EnableElfZoom ?? false) & flag) ? ((float)config.ElfZoomFovMult) : 1f);
+                StepTowardTarget(deltaTime, config);
+            }
         }
 
         /// <summary>Held-key check, same polling shape as OrcSmellFocusModSystem.OnRenderFrame:
@@ -71,37 +72,90 @@ namespace rfmechanics
         /// zoom now works on horseback too.</summary>
         private bool EvaluateWantsZoom(RFMechanicsConfig cfg, float deltaTime)
         {
-            if (!entity.Alive) { zoomKeyHeldMs = 0f; return false; }
-            if (entity.Api is not ICoreClientAPI capi) return false;
-
-            bool held = capi.Input.HotKeys.TryGetValue("rfraceability", out HotKey hotkey)
-                && capi.Input.KeyboardKeyStateRaw[(int)hotkey.CurrentMapping.KeyCode];
-
-            if (!held)
+            if (!entity.Alive)
+            {
+                zoomKeyHeldMs = 0f;
+                return false;
+            }
+            if (!(entity.Api is ICoreClientAPI coreClientAPI))
+            {
+                return false;
+            }
+            if (!coreClientAPI.Input.HotKeys.TryGetValue("rfraceability", out var value) || !coreClientAPI.Input.KeyboardKeyStateRaw[value.CurrentMapping.KeyCode])
+            {
+                EndPress(coreClientAPI, cfg);
+                return false;
+            }
+            if (!chordLatched && ChordHeld(coreClientAPI, value))
+            {
+                chordLatched = true;
+            }
+            if (chordLatched)
             {
                 zoomKeyHeldMs = 0f;
                 return false;
             }
             zoomKeyHeldMs += deltaTime * 1000f;
-
-            var identity = entity.GetBehavior<PlayerRaceBehavior>();
-            if (identity == null || !identity.IsElf) return false;
-
-            if (!capi.Input.MouseGrabbed) return false;
-
-            return zoomKeyHeldMs >= cfg.ElfZoomEngageDelayMs;
+            PlayerRaceBehavior behavior = entity.GetBehavior<PlayerRaceBehavior>();
+            if (behavior == null || !behavior.IsElf)
+            {
+                return false;
+            }
+            if (!coreClientAPI.Input.MouseGrabbed)
+            {
+                return false;
+            }
+            return (double)zoomKeyHeldMs >= cfg.ElfZoomEngageDelayMs;
         }
 
-        /// <summary>Linear step-toward, same shape as ElfAttunementBehavior.StepToward -- rate
-        /// derived from ElfZoomTransitionMs so a full 1.0-to-target traversal takes that long
-        /// regardless of direction.</summary>
-        private void StepTowardTarget(float deltaTime, double transitionMs)
+        private void EndPress(ICoreClientAPI capi, RFMechanicsConfig cfg)
         {
-            float rate = transitionMs > 0 ? 1f / (float)(transitionMs / 1000.0) : float.MaxValue;
-            float delta = rate * deltaTime;
+            float num = zoomKeyHeldMs;
+            bool flag = chordLatched;
+            zoomKeyHeldMs = 0f;
+            chordLatched = false;
+            if (!flag && ElfLogRotateRules.IsTap(num, cfg.ElfZoomEngageDelayMs) && capi.Input.MouseGrabbed)
+            {
+                PlayerRaceBehavior? behavior = entity.GetBehavior<PlayerRaceBehavior>();
+                if (behavior != null && behavior.IsElf)
+                {
+                    capi.ModLoader.GetModSystem<ElfLogRotate>()?.SendTap();
+                }
+            }
+        }
 
-            if (currentFovMult < targetFovMult) currentFovMult = Math.Min(targetFovMult, currentFovMult + delta);
-            else if (currentFovMult > targetFovMult) currentFovMult = Math.Max(targetFovMult, currentFovMult - delta);
+        private bool ChordHeld(ICoreClientAPI capi, HotKey own)
+        {
+            bool[] keyboardKeyStateRaw = capi.Input.KeyboardKeyStateRaw;
+            int num = ElfLogRotateRules.ModifierMask(keyboardKeyStateRaw[1] || keyboardKeyStateRaw[2], keyboardKeyStateRaw[3] || keyboardKeyStateRaw[4], keyboardKeyStateRaw[5] || keyboardKeyStateRaw[6]);
+            if (num == 0)
+            {
+                return false;
+            }
+            otherBindingMasks.Clear();
+            foreach (KeyValuePair<string, HotKey> hotKey in capi.Input.HotKeys)
+            {
+                KeyCombination currentMapping = hotKey.Value.CurrentMapping;
+                if (!(hotKey.Key == "rfraceability") && currentMapping.KeyCode == own.CurrentMapping.KeyCode)
+                {
+                    otherBindingMasks.Add(ElfLogRotateRules.ModifierMask(currentMapping.Shift, currentMapping.Ctrl, currentMapping.Alt));
+                }
+            }
+            return ElfLogRotateRules.ChordBlocks(num, otherBindingMasks);
+        }
+
+        private void StepTowardTarget(float deltaTime, RFMechanicsConfig? cfg)
+        {
+            double num = ElfZoomRules.TransitionMs(targetFovMult < currentFovMult, cfg?.ElfZoomInTransitionMs ?? 700.0, cfg?.ElfZoomTransitionMs ?? 400.0);
+            float num2 = ((num > 0.0) ? (1f / (float)(num / 1000.0)) : float.MaxValue) * deltaTime;
+            if (currentFovMult < targetFovMult)
+            {
+                currentFovMult = Math.Min(targetFovMult, currentFovMult + num2);
+            }
+            else if (currentFovMult > targetFovMult)
+            {
+                currentFovMult = Math.Max(targetFovMult, currentFovMult - num2);
+            }
         }
 
         /// <summary>Snaps to 1.0 immediately rather than coasting the eased tween down over a
@@ -112,6 +166,7 @@ namespace rfmechanics
             targetFovMult = 1f;
             currentFovMult = 1f;
             zoomKeyHeldMs = 0f;
+            chordLatched = false;
         }
 
         /// <summary>Called from RFMechanicsModSystem.Dispose() on client teardown.

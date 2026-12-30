@@ -6,7 +6,18 @@ namespace rfmechanics
     // None covers both "no character class yet" and "human" -- there's no human trait code to
     // check against, and every consumer only needs to distinguish "has a race's abilities" from
     // "doesn't." Append new races: RaceFeedbackModSystem sends the int value over the network.
-    public enum PlayerRace { None, Elf, Dwarf, Orc, Goblin, HalfGiant }
+    public enum PlayerRace
+    {
+        None,
+        Elf,
+        Dwarf,
+        Orc,
+        Goblin,
+        HalfGiant,
+        Frog,
+        Halfling,
+        Gnome
+    }
 
     public static class RaceTraits
     {

@@ -1,0 +1,34 @@
+{
+	code: "bloodsplatter",
+	behaviors: [ {name: "Decor", properties: {sides: ["north", "east", "south", "west", "up", "down"], notFullFace: true, thickness: 0.0 }} ],
+	variantgroups: [
+		{ code: "variant", states: ["1", "2", "3", "red1", "red2", "red3"] }
+	],
+	attributes: {
+		handbook: {
+			exclude: true
+		}
+	},
+	vertexFlags: {
+		zOffset: 1
+	},
+	renderpass: "Decor",
+	drawtype: "surfacelayer",
+	doNotRenderAtLod2: true,
+	sidesolid: { all: false },
+	sideopaque: { all: false },
+	blockmaterial: "Cloth",
+	replaceable: 5500,
+	resistance: 0,
+	lightAbsorption: 0,
+	texturesByType: {
+		"*-1": { all: { base: "block/bloodsplatter" } },
+		"*-2": { all: { base: "block/bloodsplatter2" } },
+		"*-3": { all: { base: "block/bloodsplatter3" } },
+		"*-red1": { all: { base: "block/bloodsplatter" } },
+		"*-red2": { all: { base: "block/bloodsplatter2" } },
+		"*-red3": { all: { base: "block/bloodsplatter3" } }
+	},
+	drops: [],
+	materialDensity: 400
+}

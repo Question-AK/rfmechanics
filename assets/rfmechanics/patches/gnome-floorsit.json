@@ -1,0 +1,16 @@
+[
+  {
+    "file": "racialequalityexpanded:shapes/entity/humanoid/gnome-faceless.json",
+    "op": "replace",
+    "path": "/animations/70/keyframes/0/elements/LowerTorso/offsetY",
+    "dependsOn": [{ "modid": "racialequalityexpanded" }],
+    "value": -9.7
+  },
+  {
+    "file": "racialequalityexpanded:shapes/entity/humanoid/gnome-faceless.json",
+    "op": "replace",
+    "path": "/animations/71/keyframes/3/elements/LowerTorso/offsetY",
+    "dependsOn": [{ "modid": "racialequalityexpanded" }],
+    "value": -9.7
+  }
+]

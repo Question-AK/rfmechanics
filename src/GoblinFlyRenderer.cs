@@ -12,10 +12,19 @@ internal sealed class GoblinFlyRenderer : IRenderer
 {
     public double RenderOrder => 0.39;
     public int RenderRange => 48;
+
+    internal GoblinFlyRenderer(ICoreClientAPI api, GoblinFlySprites sprites)
+    {
+        capi = api;
+        this.sprites = sprites;
+        hazeCubes = new GoblinHazeRenderer(api);
+        capi.Event.RegisterRenderer(this, EnumRenderStage.Opaque, "rfgoblinflies");
+    }
     private readonly ICoreClientAPI capi;
-    private readonly MeshRef mesh;
-    private readonly int whiteTexture;
-    private readonly float[] model = Mat4f.Create();
+
+    private readonly GoblinFlySprites sprites;
+
+    private readonly GoblinHazeRenderer hazeCubes;
     private readonly Random random = new();
     private readonly Dictionary<long, Cloud> clouds = new();
     private Vec3d? previousCamera;
@@ -24,6 +33,8 @@ internal sealed class GoblinFlyRenderer : IRenderer
     private sealed class Fly
     {
         public int Slot;
+
+        public bool Extra;
         public double Phase, Age, Lifetime, SizeScale;
         public Vec3d Spawn = new(), Velocity = new();
         public Vec3d? PreviousPosition;
@@ -34,113 +45,207 @@ internal sealed class GoblinFlyRenderer : IRenderer
     {
         public Vec3d Body = new();
         public readonly List<Fly> Flies = new();
-    }
 
-    private readonly record struct DrawFly(Vec3d Position, double Size, float Alpha, int Dimension);
+        public int Shown = -1;
 
-    internal GoblinFlyRenderer(ICoreClientAPI api)
-    {
-        capi = api;
-        // Own untextured cube, centered at zero. No More Bugs assets or runtime dependency.
-        mesh = capi.Render.UploadMesh(CubeMeshUtil.GetCube(0.5f, 0.5f, 0.5f, new Vec3f(-0.5f, -0.5f, -0.5f)));
-        whiteTexture = capi.Render.LoadTextureFromRgba(new[] { -1 }, 1, 1, false, 0);
-        capi.Event.RegisterRenderer(this, EnumRenderStage.Opaque, "rfgoblinflies");
+        public int ExtraShown;
+
+        public double SinceStep;
+
+        public double ExtraSinceStep;
+
+        public Vec3d Lean = new Vec3d();
+
+        public Vec3d? Target;
+
+        public Vec3d? LastOffset;
+
+        public Vec3d? GatherPoint;
     }
 
     public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
     {
-        if (failed) return;
+        if (failed)
+        {
+            return;
+        }
         try
         {
-            var cfg = RFMechanicsModSystem.Config;
-            EntityPlayer? self = capi.World.Player?.Entity;
-            if (cfg == null || self == null || capi.IsGamePaused || !float.IsFinite(deltaTime) || deltaTime <= 0) return;
-            float[] view = capi.Render.CameraMatrixOriginf;
-            Vec3d origin = self.CameraPos, camera = GoblinFlyGeometry.Camera(origin, view);
-            if (deltaTime > 0.25 || previousCamera != null && camera.SquareDistanceTo(previousCamera) > 64)
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            EntityPlayer entityPlayer = capi.World.Player?.Entity;
+            if (config == null || entityPlayer == null || capi.IsGamePaused || !float.IsFinite(deltaTime) || deltaTime <= 0f)
+            {
+                return;
+            }
+            float[] cameraMatrixOriginf = capi.Render.CameraMatrixOriginf;
+            Vec3d cameraPos = entityPlayer.CameraPos;
+            Vec3d camera = GoblinFlyGeometry.Camera(cameraPos, cameraMatrixOriginf);
+            if ((double)deltaTime > 0.25 || (previousCamera != null && camera.SquareDistanceTo(previousCamera) > 64f))
             {
                 clouds.Clear();
                 previousCamera = camera;
             }
-            double dt = Math.Min(deltaTime, 0.1);
-            Vec3d oldCamera = previousCamera ?? camera;
+            double num = Math.Min(deltaTime, 0.1);
+            Vec3d vec3d = previousCamera ?? camera;
             previousCamera = camera;
-            var goblins = GoblinRotFliesShared.GetNearbyGoblins(capi, cfg);
-            goblins.Sort((a, b) => a.Pos.XYZ.SquareDistanceTo(camera).CompareTo(b.Pos.XYZ.SquareDistanceTo(camera)));
-            var seen = new HashSet<long>();
-            var draw = new List<DrawFly>();
-            int budget = Math.Clamp(cfg.GoblinRotFliesRenderCap, 16, 512);
-            foreach (EntityPlayer goblin in goblins)
+            List<Entity> auraFlySources = GoblinRotFliesShared.GetAuraFlySources(capi, config);
+            auraFlySources.Sort((Entity a, Entity b) => a.Pos.XYZ.SquareDistanceTo(camera).CompareTo(b.Pos.XYZ.SquareDistanceTo(camera)));
+            HashSet<long> hashSet = new HashSet<long>();
+            List<GoblinSpriteFly> list = new List<GoblinSpriteFly>();
+            List<GoblinHazeCube> list2 = new List<GoblinHazeCube>();
+            int num2 = Math.Clamp(config.GoblinRotFliesRenderCap, 16, 512);
+            foreach (Entity item in auraFlySources)
             {
-                if (!goblin.Alive || goblin.Pos.Dimension != self.Pos.Dimension) continue;
-                GoblinAuraShape shape = GoblinRotAuraState.ReadVisual(goblin);
-                // Only ambient flies belong to the aura; charge flies have their own renderer.
-                if (!shape.Active) continue;
-                seen.Add(goblin.EntityId);
-                Vec3d body = goblin.Pos.XYZ;
-                double height = Math.Clamp(goblin.CollisionBox?.Y2 ?? 0.9f, 0.3, 3);
-                Vec3d target = body.AddCopy(0, height * 0.45, 0);
-                if (!clouds.TryGetValue(goblin.EntityId, out Cloud? cloud) || cloud.Body.SquareDistanceTo(body) > 64)
+                if (!item.Alive || item.Pos.Dimension != entityPlayer.Pos.Dimension)
                 {
-                    cloud = new Cloud { Body = body };
-                    clouds[goblin.EntityId] = cloud;
+                    continue;
                 }
-                cloud.Body = body;
-                int auraCount = GoblinFlyGeometry.AuraCount(shape, cfg);
-                EnsureFlies(cloud, auraCount, target, height, shape, cfg);
-                for (int i = cloud.Flies.Count - 1; i >= 0; i--)
+                GoblinAuraShape shape = GoblinRotAuraState.ReadVisual(item);
+                if (!shape.Active)
                 {
-                    Fly fly = cloud.Flies[i];
-                    bool removing = fly.Slot >= auraCount;
-                    const double fadeSeconds = 0.5;
-                    fly.Alpha = Math.Clamp(fly.Alpha + (float)(dt / fadeSeconds) * (removing ? -1 : 1), 0, 1);
-                    if (removing && fly.Alpha <= 0) { cloud.Flies.RemoveAt(i); continue; }
-                    bool waitingForBirth = fly.Age < 0;
-                    fly.Age += dt;
-                    if (fly.Age < 0) continue;
-                    if (waitingForBirth || fly.Age >= fly.Lifetime)
+                    continue;
+                }
+                hashSet.Add(item.EntityId);
+                Vec3d xYZ = item.Pos.XYZ;
+                double num3 = Math.Clamp(item.CollisionBox?.Y2 ?? 0.9f, 0.3, 3.0);
+                if (!clouds.TryGetValue(item.EntityId, out Cloud value) || value.Body.SquareDistanceTo(xYZ) > 64f)
+                {
+                    value = new Cloud
                     {
-                        if (removing) { cloud.Flies.RemoveAt(i); continue; }
-                        SpawnFly(fly, target, height, shape, cfg);
+                        Body = xYZ
+                    };
+                    clouds[item.EntityId] = value;
+                }
+                value.Body = xYZ;
+                Vec3d vec3d2 = AimAtTarget(value, item, xYZ, num3, config, out var gather);
+                double num4 = Math.Min(1.0, num);
+                value.Lean.Add((vec3d2.X - value.Lean.X) * num4, (vec3d2.Y - value.Lean.Y) * num4, (vec3d2.Z - value.Lean.Z) * num4);
+                double num5 = Safe(config.GoblinScavengerLeanBlocks, 0.6, 0.0, 2.0);
+                bool flag = config.EnableGoblinNest && GoblinRotAuraState.ReadNest(item);
+                double num6 = (flag ? GoblinNestRules.FlyHeight(config.GoblinNestFlyHeight) : 0.45);
+                Vec3d target = xYZ.AddCopy(value.Lean.X * num5, num3 * num6 + value.Lean.Y * num5, value.Lean.Z * num5);
+                int num7 = GoblinFlyGeometry.AuraCount(shape, config);
+                double stepSeconds = Safe(config.GoblinFlyStepDownSeconds, 0.5, 0.05, 10.0);
+                value.SinceStep += num;
+                int num8 = ((value.Shown < 0) ? num7 : GoblinSunRules.StepCount(value.Shown, num7, value.SinceStep, stepSeconds));
+                if (num8 != value.Shown)
+                {
+                    value.SinceStep = 0.0;
+                }
+                value.Shown = num8;
+                int num9 = num8;
+                if (gather)
+                {
+                    value.GatherPoint = value.Target;
+                }
+                int target2 = (gather ? GoblinScavengerRules.ExtraCount(GoblinFlyGeometry.FindBase(shape, config), Safe(config.GoblinScavengerGatherFraction, 0.3, 0.0, 1.0)) : 0);
+                value.ExtraSinceStep += num;
+                int num10 = GoblinSunRules.StepCount(value.ExtraShown, target2, value.ExtraSinceStep, stepSeconds);
+                if (num10 != value.ExtraShown)
+                {
+                    value.ExtraSinceStep = 0.0;
+                }
+                value.ExtraShown = num10;
+                Vec3d vec3d3 = ((num10 > 0) ? value.GatherPoint : null);
+                EnsureFlies(value, num9, extra: false, target, vec3d3, num3, shape, config, flag);
+                if (vec3d3 != null)
+                {
+                    EnsureFlies(value, num10, extra: true, target, vec3d3, num3, shape, config, flag);
+                }
+                for (int num11 = value.Flies.Count - 1; num11 >= 0; num11--)
+                {
+                    Fly fly = value.Flies[num11];
+                    bool flag2 = fly.Slot >= (fly.Extra ? num10 : num9);
+                    fly.Alpha = Math.Clamp(fly.Alpha + (float)(num / 0.5) * (float)((!flag2) ? 1 : (-1)), 0f, 1f);
+                    if (flag2 && fly.Alpha <= 0f)
+                    {
+                        value.Flies.RemoveAt(num11);
+                        continue;
                     }
-                    double size = Safe(cfg.GoblinRotFliesSize, 0.035, 0.01, 0.25) * fly.SizeScale;
-                    // Only the birth position uses the player's location. Existing flies
-                    // drift independently until transparent, then respawn around the player.
-                    Vec3d position = fly.Spawn + fly.Velocity * fly.Age;
-                    position.Y += (Math.Sin(fly.Age * 1.4 + fly.Phase) - Math.Sin(fly.Phase)) * 0.025;
-                    Vec3d before = fly.PreviousPosition ?? position;
-                    fly.PreviousPosition = position;
-                    double clearance = Safe(cfg.GoblinRotFliesCameraClearance, 0.8, 0.5, 3) + size;
-                    if (GoblinFlyGeometry.CrossesCamera(before - oldCamera, position - camera, clearance)) continue;
-                    // Leave the near central view open as well as the camera's immediate surroundings.
-                    Vec3d relative = position - origin;
-                    double vx = view[0]*relative.X + view[4]*relative.Y + view[8]*relative.Z + view[12];
-                    double vy = view[1]*relative.X + view[5]*relative.Y + view[9]*relative.Z + view[13];
-                    double vz = view[2]*relative.X + view[6]*relative.Y + view[10]*relative.Z + view[14];
-                    if (vz < 0 && vz > -2.5 && vx*vx + vy*vy < vz*vz * 0.16) continue;
-                    Vec3d local = position - body;
-                    var box = goblin.CollisionBox;
-                    if (box != null && local.X >= box.X1 - size && local.X <= box.X2 + size
-                        && local.Y >= box.Y1 - size && local.Y <= box.Y2 + size
-                        && local.Z >= box.Z1 - size && local.Z <= box.Z2 + size) continue;
-                    var pos = new BlockPos((int)Math.Floor(position.X), (int)Math.Floor(position.Y),
-                        (int)Math.Floor(position.Z), goblin.Pos.Dimension);
-                    var block = capi.World.BlockAccessor.GetBlock(pos);
-                    if (block.Id != 0 && block.GetCollisionBoxes(capi.World.BlockAccessor, pos)?.Length > 0) continue;
-                    double distance = position.DistanceTo(camera);
-                    double lifetimeFade = Math.Min(0.5, fly.Lifetime * 0.3);
-                    float envelope = GoblinFlyGeometry.SmoothFade(fly.Age / lifetimeFade)
-                        * GoblinFlyGeometry.SmoothFade((fly.Lifetime - fly.Age) / lifetimeFade);
-                    float alpha = fly.Alpha * envelope * GoblinFlyGeometry.Opacity(shape, cfg)
-                        * (float)Math.Clamp((32 - distance) / 8, 0, 1)
-                        * (float)Math.Clamp((distance - clearance) / 0.35, 0, 1);
-                    if (draw.Count < budget && alpha > 0.01f) draw.Add(new(position, size, alpha, goblin.Pos.Dimension));
+                    bool flag3 = fly.Age < 0.0;
+                    fly.Age += num;
+                    if (fly.Age < 0.0)
+                    {
+                        continue;
+                    }
+                    if (flag3 || fly.Age >= fly.Lifetime)
+                    {
+                        if (flag2)
+                        {
+                            value.Flies.RemoveAt(num11);
+                            continue;
+                        }
+                        SpawnFly(fly, target, vec3d3, num3, shape, config, flag);
+                    }
+                    double num12 = (fly.Extra ? Safe(config.GoblinRotFliesSize, 0.035, 0.01, 0.25) : Safe(config.GoblinHazeSize, 0.035, 0.01, 0.25)) * fly.SizeScale;
+                    Vec3d vec3d4 = fly.Spawn + fly.Velocity * fly.Age;
+                    vec3d4.Y += (Math.Sin(fly.Age * 1.4 + fly.Phase) - Math.Sin(fly.Phase)) * 0.025;
+                    Vec3d? obj = fly.PreviousPosition ?? vec3d4;
+                    fly.PreviousPosition = vec3d4;
+                    double num13 = Safe(config.GoblinRotFliesCameraClearance, 0.8, 0.5, 3.0) + num12;
+                    if (GoblinFlyGeometry.CrossesCamera(obj - vec3d, vec3d4 - camera, num13))
+                    {
+                        continue;
+                    }
+                    Vec3d vec3d5 = vec3d4 - cameraPos;
+                    double num14 = (double)cameraMatrixOriginf[0] * vec3d5.X + (double)cameraMatrixOriginf[4] * vec3d5.Y + (double)cameraMatrixOriginf[8] * vec3d5.Z + (double)cameraMatrixOriginf[12];
+                    double num15 = (double)cameraMatrixOriginf[1] * vec3d5.X + (double)cameraMatrixOriginf[5] * vec3d5.Y + (double)cameraMatrixOriginf[9] * vec3d5.Z + (double)cameraMatrixOriginf[13];
+                    double num16 = (double)cameraMatrixOriginf[2] * vec3d5.X + (double)cameraMatrixOriginf[6] * vec3d5.Y + (double)cameraMatrixOriginf[10] * vec3d5.Z + (double)cameraMatrixOriginf[14];
+                    if (num16 < 0.0 && num16 > -2.5 && num14 * num14 + num15 * num15 < num16 * num16 * 0.16)
+                    {
+                        continue;
+                    }
+                    Vec3d vec3d6 = vec3d4 - xYZ;
+                    Cuboidf collisionBox = item.CollisionBox;
+                    if (collisionBox != null && vec3d6.X >= (double)collisionBox.X1 - num12 && vec3d6.X <= (double)collisionBox.X2 + num12 && vec3d6.Y >= (double)collisionBox.Y1 - num12 && vec3d6.Y <= (double)collisionBox.Y2 + num12 && vec3d6.Z >= (double)collisionBox.Z1 - num12 && vec3d6.Z <= (double)collisionBox.Z2 + num12)
+                    {
+                        continue;
+                    }
+                    BlockPos pos = new BlockPos((int)Math.Floor(vec3d4.X), (int)Math.Floor(vec3d4.Y), (int)Math.Floor(vec3d4.Z), item.Pos.Dimension);
+                    Block block = capi.World.BlockAccessor.GetBlock(pos);
+                    if (block.Id != 0)
+                    {
+                        Cuboidf[] collisionBoxes = block.GetCollisionBoxes(capi.World.BlockAccessor, pos);
+                        if (collisionBoxes != null && collisionBoxes.Length != 0)
+                        {
+                            continue;
+                        }
+                    }
+                    double num17 = vec3d4.DistanceTo(camera);
+                    double num18 = Math.Min(0.5, fly.Lifetime * 0.3);
+                    float num19 = GoblinFlyGeometry.SmoothFade(fly.Age / num18) * GoblinFlyGeometry.SmoothFade((fly.Lifetime - fly.Age) / num18);
+                    float num20 = fly.Alpha * num19 * GoblinFlyGeometry.Opacity(shape, config) * (float)Math.Clamp((32.0 - num17) / 8.0, 0.0, 1.0) * (float)Math.Clamp((num17 - num13) / 0.35, 0.0, 1.0);
+                    if (num20 <= 0.01f)
+                    {
+                        continue;
+                    }
+                    if (fly.Extra)
+                    {
+                        if (list.Count < num2)
+                        {
+                            list.Add(new GoblinSpriteFly(vec3d4, num12, num20));
+                        }
+                    }
+                    else if (list2.Count < num2)
+                    {
+                        list2.Add(new GoblinHazeCube(vec3d4, num12, num20, item.Pos.Dimension));
+                    }
                 }
             }
-            var stale = new List<long>();
-            foreach (long id in clouds.Keys) if (!seen.Contains(id)) stale.Add(id);
-            foreach (long id in stale) clouds.Remove(id);
-            Render(draw, origin, camera);
+            List<long> list3 = new List<long>();
+            foreach (long key in clouds.Keys)
+            {
+                if (!hashSet.Contains(key))
+                {
+                    list3.Add(key);
+                }
+            }
+            foreach (long item2 in list3)
+            {
+                clouds.Remove(item2);
+            }
+            hazeCubes.Draw(list2, cameraPos, camera);
+            sprites.Draw(list, cameraPos, camera);
         }
         catch (Exception ex)
         {
@@ -152,89 +257,92 @@ internal sealed class GoblinFlyRenderer : IRenderer
 
     private static double Safe(double value, double fallback, double min, double max) => GoblinAuraMath.FiniteClamp(value, fallback, min, max);
 
-    private void EnsureFlies(Cloud cloud, int count, Vec3d target, double height,
-        GoblinAuraShape shape, RFMechanicsConfig cfg)
+    private static Vec3d AimAtTarget(Cloud cloud, Entity goblin, Vec3d body, double height, RFMechanicsConfig cfg, out bool gather)
     {
-        var existing = new HashSet<int>();
-        foreach (Fly fly in cloud.Flies) existing.Add(fly.Slot);
-        for (int i = 0; i < count; i++)
+        gather = false;
+        Vec3d vec3d = GoblinRotAuraState.ReadLean(goblin);
+        if (vec3d == null)
         {
-            if (existing.Contains(i)) continue;
-            var fly = new Fly { Slot = i };
-            SpawnFly(fly, target, height, shape, cfg);
-            // Stagger initial births; there must be no cloud-wide pulse or reset.
-            fly.Age = -random.NextDouble() * fly.Lifetime;
-            cloud.Flies.Add(fly);
+            cloud.Target = null;
+            cloud.LastOffset = null;
+            return new Vec3d();
         }
-    }
-
-    private void SpawnFly(Fly fly, Vec3d target, double height, GoblinAuraShape shape, RFMechanicsConfig cfg)
-    {
-        double radius = shape.Radius;
-        // A quarter identify the source; a quarter suggest the edge; the rest fill the area.
-        double radial = fly.Slot % 4 == 0 ? Math.Min(0.65, radius * 0.8) * (0.8 + random.NextDouble() * 0.2)
-            : radius * (fly.Slot % 4 == 1 ? 0.78 + random.NextDouble() * 0.17 : 0.2 + random.NextDouble() * 0.55);
-        double angle = random.NextDouble() * Math.PI * 2;
-        double vertical = Math.Min(shape.VerticalHalfExtent * 0.65, height * 0.7 + shape.Radius * 0.025);
-        fly.Spawn = target.AddCopy(Math.Cos(angle) * radial, (random.NextDouble() * 2 - 1) * vertical, Math.Sin(angle) * radial);
-        double direction = random.NextDouble() * Math.PI * 2;
-        double speed = Safe(cfg.GoblinRotFliesSpeed, 0.12, 0, 2);
-        fly.Velocity = new Vec3d(Math.Cos(direction) * speed, (random.NextDouble() - 0.5) * speed * 0.3, Math.Sin(direction) * speed);
-        fly.Phase = random.NextDouble() * Math.PI * 2;
-        fly.SizeScale = 0.85 + random.NextDouble() * 0.3;
-        fly.Lifetime = Safe(cfg.GoblinRotFliesLifeSeconds, 2, 0.5, 5) * (0.75 + random.NextDouble() * 0.5);
-        fly.Age = 0;
-        fly.PreviousPosition = null;
-    }
-
-    private void Render(List<DrawFly> flies, Vec3d origin, Vec3d camera)
-    {
-        if (flies.Count == 0) return;
-        flies.Sort((a, b) => b.Position.SquareDistanceTo(camera).CompareTo(a.Position.SquareDistanceTo(camera)));
-        var render = capi.Render;
-        IShaderProgram previous = render.CurrentActiveShader;
-        previous?.Stop();
-        IStandardShaderProgram? shader = null;
-        render.GlToggleBlend(true);
-        render.GLEnableDepthTest();
-        render.GLDepthMask(false);
-        try
+        if (cloud.LastOffset == null || (double)cloud.LastOffset.SquareDistanceTo(vec3d) > 1E-06)
         {
-            shader = render.PreparedStandardShader((int)camera.X, (int)camera.Y, (int)camera.Z);
-            shader.Tex2D = whiteTexture;
-            shader.ViewMatrix = render.CameraMatrixOriginf;
-            shader.ProjectionMatrix = render.CurrentProjectionMatrix;
-            shader.DontWarpVertices = 1;
-            shader.NormalShaded = 1;
-            shader.AlphaTest = 0.01f;
-            shader.Oit = false;
-            foreach (DrawFly fly in flies)
+            cloud.Target = body.AddCopy(vec3d.X, vec3d.Y, vec3d.Z);
+            cloud.LastOffset = vec3d;
+        }
+        Vec3d vec3d2 = cloud.Target - body.AddCopy(0.0, height * 0.5, 0.0);
+        double distance = vec3d2.Length();
+        double num = GoblinScavengerRules.LeanStrength(distance, Safe(cfg.GoblinScavengerRange, 12.0, 1.0, 48.0), Safe(cfg.GoblinScavengerLeanMinStrength, 0.25, 0.0, 1.0));
+        gather = cfg.EnableGoblinScavengerGather && GoblinScavengerRules.GatherActive(distance, Safe(cfg.GoblinScavengerGatherBlocks, 3.0, 0.0, 16.0));
+        double[] array = GoblinScavengerRules.Direction(vec3d2.X, vec3d2.Y, vec3d2.Z);
+        return new Vec3d(array[0] * num, array[1] * num, array[2] * num);
+    }
+
+    private void EnsureFlies(Cloud cloud, int count, bool extra, Vec3d target, Vec3d? gatherAt, double height, GoblinAuraShape shape, RFMechanicsConfig cfg, bool nest)
+    {
+        HashSet<int> hashSet = new HashSet<int>();
+        foreach (Fly fly2 in cloud.Flies)
+        {
+            if (fly2.Extra == extra)
             {
-                Vec3d p = fly.Position - origin;
-                Mat4f.Identity(model);
-                Mat4f.Translate(model, model, (float)p.X, (float)p.Y, (float)p.Z);
-                Mat4f.Scale(model, model, (float)fly.Size, (float)(fly.Size * 0.7), (float)fly.Size);
-                shader.ModelMatrix = model;
-                shader.RgbaTint = new Vec4f(0.11f, 0.13f, 0.055f, fly.Alpha);
-                shader.RgbaLightIn = capi.World.BlockAccessor.GetLightRGBs(new BlockPos(
-                    (int)Math.Floor(fly.Position.X), (int)Math.Floor(fly.Position.Y), (int)Math.Floor(fly.Position.Z), fly.Dimension));
-                render.RenderMesh(mesh);
+                hashSet.Add(fly2.Slot);
             }
         }
-        finally
+        for (int i = 0; i < count; i++)
         {
-            shader?.Stop();
-            render.GLDepthMask(true);
-            render.GlToggleBlend(false);
-            previous?.Use();
+            if (!hashSet.Contains(i))
+            {
+                Fly fly = new Fly
+                {
+                    Slot = i,
+                    Extra = extra
+                };
+                SpawnFly(fly, target, gatherAt, height, shape, cfg, nest);
+                fly.Age = (0.0 - random.NextDouble()) * fly.Lifetime;
+                cloud.Flies.Add(fly);
+            }
         }
+    }
+
+    private void SpawnFly(Fly fly, Vec3d target, Vec3d? gatherAt, double height, GoblinAuraShape shape, RFMechanicsConfig cfg, bool nest)
+    {
+        if (fly.Extra && gatherAt != null)
+        {
+            target = gatherAt;
+        }
+        double radius = shape.Radius;
+        double num;
+        if (fly.Extra)
+        {
+            num = ((fly.Slot % 4 == 0) ? (Math.Min(0.65, radius * 0.8) * (0.8 + random.NextDouble() * 0.2)) : (radius * ((fly.Slot % 4 == 1) ? (0.78 + random.NextDouble() * 0.17) : (0.2 + random.NextDouble() * 0.55))));
+        }
+        else
+        {
+            num = GoblinHazeRules.SpawnRadial(radius, random.NextDouble());
+        }
+        double num2 = random.NextDouble() * Math.PI * 2.0;
+        double num3 = Math.Min((double)shape.VerticalHalfExtent * 0.65, height * 0.7 + shape.Radius * 0.025);
+        if (nest)
+        {
+            num3 = Math.Min(num3, height * GoblinNestRules.FlyHeight(cfg.GoblinNestFlyHeight));
+        }
+        fly.Spawn = target.AddCopy(Math.Cos(num2) * num, (random.NextDouble() * 2.0 - 1.0) * num3, Math.Sin(num2) * num);
+        double num4 = random.NextDouble() * Math.PI * 2.0;
+        double num5 = (fly.Extra ? (Safe(cfg.GoblinRotFliesSpeed, 0.12, 0.0, 2.0) * GoblinNestRules.FlySpeedFactor(nest, cfg.GoblinNestFlySpeedFactor)) : (Safe(cfg.GoblinHazeDriftSpeed, 0.12, 0.0, 2.0) * GoblinNestRules.FlySpeedFactor(nest, cfg.GoblinNestFlySpeedFactor)));
+        fly.Velocity = new Vec3d(Math.Cos(num4) * num5, (random.NextDouble() - 0.5) * num5 * 0.3, Math.Sin(num4) * num5);
+        fly.Phase = random.NextDouble() * Math.PI * 2.0;
+        fly.SizeScale = 0.85 + random.NextDouble() * 0.3;
+        fly.Lifetime = Safe(cfg.GoblinRotFliesLifeSeconds, 2.0, 0.5, 5.0) * (0.75 + random.NextDouble() * 0.5);
+        fly.Age = 0.0;
+        fly.PreviousPosition = null;
     }
 
     public void Dispose()
     {
         capi.Event.UnregisterRenderer(this, EnumRenderStage.Opaque);
         clouds.Clear();
-        mesh.Dispose();
-        capi.Render.GLDeleteTexture(whiteTexture);
+        hazeCubes.Dispose();
     }
 }

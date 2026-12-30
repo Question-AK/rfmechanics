@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Common;
+using System;
 
 namespace rfmechanics
 {
@@ -21,6 +22,8 @@ namespace rfmechanics
         public int VerticalHalfExtent { get; init; }
         public float Intensity { get; init; }
         public float Fade { get; init; }
+
+        public float Level { get; init; }
         public long UpdatedMs { get; init; }
     }
 
@@ -38,7 +41,11 @@ namespace rfmechanics
             sources.Remove(entityId);
         }
 
-        internal static void ClearAll() => sources.Clear();
+        internal static void ClearAll()
+        {
+            sources.Clear();
+            GoblinNest.ClearAll();
+        }
 
         /// <summary>For the /rfrotaura debug command -- lets an admin confirm an entry disappears on logout rather than inferring it from side effects.</summary>
         public static IReadOnlyDictionary<long, AuraSource> AllSources => sources;
@@ -56,6 +63,29 @@ namespace rfmechanics
                 if (falloff > best) best = falloff;
             }
             return best;
+        }
+
+        public static float SharedLevelAt(long selfId, Vec3d pos, int dimension, float ownLevel, long nowMs, long staleAfterMs, bool shareEnabled)
+        {
+            if (!shareEnabled || sources.Count == 0)
+            {
+                return GoblinSharedSmellRules.Clamp01(ownLevel);
+            }
+            List<GoblinSmellSource> list = new List<GoblinSmellSource>();
+            foreach (KeyValuePair<long, AuraSource> source in sources)
+            {
+                if (source.Key != selfId)
+                {
+                    AuraSource value = source.Value;
+                    if (!(SpatialFalloff(value, pos, dimension) <= 0f))
+                    {
+                        double num = pos.X - value.Center.X;
+                        double num2 = pos.Z - value.Center.Z;
+                        list.Add(new GoblinSmellSource(Math.Sqrt(num * num + num2 * num2), value.Radius, value.Level, nowMs - value.UpdatedMs));
+                    }
+                }
+            }
+            return GoblinSharedSmellRules.EffectiveLevel(shareEnabled, ownLevel, list, staleAfterMs);
         }
 
         /// <summary>Cylinder falloff: horizontal and vertical distance handled independently, not a true cube-applies-uniformly effect.</summary>

@@ -8,6 +8,12 @@ using Vintagestory.API.Config;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Vintagestory.API.Datastructures;
 
 namespace rfmechanics
 {
@@ -25,28 +31,20 @@ namespace rfmechanics
         {
             base.Start(api);
             staticApi = api;
-
             LoadConfig(api);
-
-            api.Logger.Notification("[{0}] Build {1} ({2}{3})", Mod.Info.ModID, Mod.Info.Version,
-                GitInfo.Sha, GitInfo.Dirty ? "-dirty" : "");
-
+            api.Logger.Notification("[{0}] Build {1} ({2}{3})", Mod.Info.ModID, Mod.Info.Version, "700bbaad6e2f375d51c86b83342eeb86bf859c36", "");
             if (!api.ModLoader.IsModEnabled("raceframework"))
             {
-                api.Logger.Notification("[{0}] raceframework not detected — race-trait mechanics ({1}, {2}, {3}, {4}) will never trigger; running in Mods-solo mode.",
-                    Mod.Info.ModID, config.DwarfTraitCode, config.ElfTraitCode, config.OrcTraitCode, config.GoblinTraitCode);
+                api.Logger.Notification("[{0}] raceframework not detected — race-trait mechanics ({1}, {2}, {3}, {4}) will never trigger; running in Mods-solo mode.", Mod.Info.ModID, config.DwarfTraitCode, config.ElfTraitCode, config.OrcTraitCode, config.GoblinTraitCode);
             }
-
-            api.Logger.Notification("[rfmechanics] Config loaded. DwarfTraitCode={0}, EnableMiningCurve={1}, EnableOreCurve={2}, OreThreshold={3}, OreCeiling={4}, ClimbSpeedFactor={5}, ClimbSaturationPerSecond={6}, EnableClimbSpeed={7}, EnableClimbSaturation={8}, ElfTraitCode={9}, EnableBranchyLeavesPassthrough={10}, EnableTreeProximitySpeed={11}, TreeProximityRadius={12}, TreeProximityMaxBonus={13}, EnableTreeClimbing={14}, EnableFallDamageReduction={15}, FallDamageReductionFactor={16}, GoblinTraitCode={17}, EnableGoblinDarkvision={18}, GoblinDarkvisionStrength={19}, EnableGoblinFallDamageReduction={20}, GoblinFallDamageReductionFactor={21}",
-                config.DwarfTraitCode, config.EnableMiningCurve, config.EnableOreCurve, config.OreThreshold, config.OreCeiling, config.ClimbSpeedFactor, config.ClimbSaturationPerSecond, config.EnableClimbSpeed, config.EnableClimbSaturation, config.ElfTraitCode, config.EnableBranchyLeavesPassthrough, config.EnableTreeProximitySpeed, config.TreeProximityRadius, config.TreeProximityMaxBonus, config.EnableTreeClimbing, config.EnableFallDamageReduction, config.FallDamageReductionFactor, config.GoblinTraitCode, config.EnableGoblinDarkvision, config.GoblinDarkvisionStrength, config.EnableGoblinFallDamageReduction, config.GoblinFallDamageReductionFactor);
-
+            api.Logger.Notification("[rfmechanics] Config loaded. DwarfTraitCode={0}, EnableMiningCurve={1}, EnableOreCurve={2}, OreThreshold={3}, OreCeiling={4}, ClimbSpeedFactor={5}, ClimbSaturationPerSecond={6}, EnableClimbSpeed={7}, EnableClimbSaturation={8}, ElfTraitCode={9}, EnableBranchyLeavesPassthrough={10}, EnableTreeProximitySpeed={11}, TreeProximityRadius={12}, TreeProximityMaxBonus={13}, EnableTreeClimbing={14}, EnableFallDamageReduction={15}, FallDamageReductionFactor={16}, GoblinTraitCode={17}, EnableGoblinDarkvision={18}, GoblinDarkvisionStrength={19}, EnableGoblinFallDamageReduction={20}, GoblinFallDamageReductionFactor={21}", config.DwarfTraitCode, config.EnableMiningCurve, config.EnableOreCurve, config.OreThreshold, config.OreCeiling, config.ClimbSpeedFactor, config.ClimbSaturationPerSecond, config.EnableClimbSpeed, config.EnableClimbSaturation, config.ElfTraitCode, config.EnableBranchyLeavesPassthrough, config.EnableTreeProximitySpeed, config.TreeProximityRadius, config.TreeProximityMaxBonus, config.EnableTreeClimbing, config.EnableFallDamageReduction, config.FallDamageReductionFactor, config.GoblinTraitCode, config.EnableGoblinDarkvision, config.GoblinDarkvisionStrength, config.EnableGoblinFallDamageReduction, config.GoblinFallDamageReductionFactor);
             api.RegisterEntityBehaviorClass("rftreeproximity", typeof(RFTreeProximityBehavior));
             api.RegisterEntityBehaviorClass("rfelfidentity", typeof(PlayerRaceBehavior));
             api.RegisterEntityBehaviorClass("rfhalfgiantreach", typeof(HalfGiantReachBehavior));
             api.RegisterEntityBehaviorClass("rfstepheight", typeof(StepHeightBehavior));
             api.RegisterEntityBehaviorClass("rfelfzoom", typeof(RFElfZoomBehavior));
-            api.RegisterEntityBehaviorClass("rfthew", typeof(ThewBehavior));
             api.RegisterEntityBehaviorClass("rfband", typeof(BandBehavior));
+            api.RegisterEntityBehaviorClass("rfhalflingstate", typeof(HalflingStateBehavior));
             api.RegisterEntityBehaviorClass("rfburn", typeof(BurnBehavior));
             api.RegisterEntityBehaviorClass("rffrenzy", typeof(FrenzyBehavior));
             api.RegisterEntityBehaviorClass("rfgoblintunnel", typeof(RFGoblinTunnelBehavior));
@@ -56,22 +54,13 @@ namespace rfmechanics
             api.RegisterItemClass("ItemCarriedAnimal", typeof(ItemCarriedAnimal));
             api.RegisterItemClass("ItemCarriedRock", typeof(ItemCarriedRock));
             api.RegisterEntity("EntityThrownRock", typeof(EntityThrownRock));
-            // GoblinDigModifierBehavior re-homed to src/BugRace/ (future bug race), disabled -- see its class header.
-            // api.RegisterBlockBehaviorClass("GoblinDigModifier", typeof(rfmechanics.BugRace.GoblinDigModifierBehavior));
-
-            // Start(ICoreAPI) runs once per side (client + server), each on its own
-            // RFMechanicsModSystem instance -- in singleplayer both sides share one process, and
-            // Harmony patches the shared CLR MethodBase, so an unguarded PatchAll() from each
-            // side double-patches every prefix/postfix in this assembly. Confirmed in-game:
-            // ChunkScarBreakPatch double-counted a single block break before this guard existed.
-            // HasAnyPatches is a process-wide check, not per-Harmony-instance, so it's the right guard here.
-            harmony = new Harmony(HarmonyId);
+            api.RegisterBlockBehaviorClass("RfElfWoodHarvest", typeof(ElfWoodHarvestBehavior));
+            harmony = new Harmony("rfmechanics");
             try
             {
-                if (!Harmony.HasAnyPatches(HarmonyId))
+                if (!Harmony.HasAnyPatches("rfmechanics"))
                 {
-                    harmony.PatchAll(Assembly.GetExecutingAssembly());
-                    api.Logger.Notification("[rfmechanics] Harmony patches applied successfully.");
+                    PatchClassesOneByOne(api, harmony);
                 }
                 else
                 {
@@ -84,28 +73,78 @@ namespace rfmechanics
             }
         }
 
-        private static long lastGoblinSpitSentMs;
+        private static void PatchClassesOneByOne(ICoreAPI api, Harmony harmony)
+        {
+            List<string> list = new List<string>();
+            List<string> list2 = new List<string>();
+            int num = 0;
+            int num2 = 0;
+            Type[] typesFromAssembly = AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly());
+            foreach (Type type in typesFromAssembly)
+            {
+                if (!type.HasHarmonyAttribute())
+                {
+                    continue;
+                }
+                num++;
+                try
+                {
+                    List<MethodInfo> list3 = harmony.CreateClassProcessor(type).Patch();
+                    if (list3 == null || !list3.Any((MethodInfo m) => m != null))
+                    {
+                        list.Add(type.FullName ?? type.Name);
+                    }
+                    else
+                    {
+                        num2++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    list2.Add(type.FullName ?? type.Name);
+                    api.Logger.Error("[rfmechanics] Harmony patch class {0} failed to patch {1}: {2}", type.FullName, DescribePatchTarget(type), ex);
+                }
+            }
+            string text = $"[rfmechanics] Harmony: {num2} applied, {list.Count} skipped, {list2.Count} failed of {num} patch classes";
+            if (list.Count > 0)
+            {
+                text = text + "; skipped: " + string.Join(", ", list);
+            }
+            if (list2.Count > 0)
+            {
+                text = text + "; failed: " + string.Join(", ", list2);
+            }
+            if (list2.Count == 0)
+            {
+                api.Logger.Notification("{0}", text);
+            }
+            else
+            {
+                api.Logger.Error("{0}", text);
+            }
+        }
+
+        private static string DescribePatchTarget(Type patchClass)
+        {
+            try
+            {
+                HarmonyMethod harmonyMethod = HarmonyMethod.Merge(HarmonyMethodExtensions.GetFromType(patchClass));
+                if (harmonyMethod.declaringType == null)
+                {
+                    return "TargetMethod()";
+                }
+                return harmonyMethod.declaringType.FullName + "." + (harmonyMethod.methodName ?? harmonyMethod.methodType?.ToString());
+            }
+            catch (Exception ex)
+            {
+                return "<unresolved target: " + ex.GetType().Name + ">";
+            }
+        }
 
         public override void StartClientSide(ICoreClientAPI api)
         {
             base.StartClientSide(api);
             RegisterFliesLagCommand(api);
-        }
-
-        /// <summary>Called from RaceAbilityHotkeyModSystem's dispatch table once it has already
-        /// confirmed the presser is cached as Goblin -- no race check here, that decision belongs
-        /// to the dispatcher alone. Repairing spends a charge, so an undebounced key-repeat burst
-        /// would visibly overspend charges.</summary>
-        internal bool TryTriggerGoblinSpit(ICoreClientAPI api)
-        {
-            if (Config == null) return false;
-
-            long now = api.World.ElapsedMilliseconds;
-            if (now - lastGoblinSpitSentMs < 200) return true;
-            lastGoblinSpitSentMs = now;
-
-            api.SendChatMessage("/rfgoblinspit repair");
-            return true;
         }
 
         /// <summary>Client-side fly tuning; distinct command name keeps server diagnostics reachable.</summary>
@@ -176,46 +215,70 @@ namespace rfmechanics
         /// instead of four near-identical HandleWith blocks.</summary>
         private static TextCommandResult TuneFloat(TextCommandCallingArgs args, string fieldName, Func<double?> get, Action<double> set)
         {
-            double? current = get();
-            if (current == null)
-                return TextCommandResult.Success("Config not loaded.");
-
-            if (args.Parsers[0].IsMissing)
-                return TextCommandResult.Success(string.Format("{0}={1:F3}", fieldName, current.Value));
-
-            double value = (float)args[0];
-            if (!double.IsFinite(value) || value < 0) return TextCommandResult.Error("Use a finite non-negative number.");
-            (double min, double max) = fieldName switch
+            double? num = get();
+            if (!num.HasValue)
             {
-                "GoblinRotFliesSize" or "GoblinSpitFliesSize" => (0.01, 0.25),
-                "GoblinRotFliesSpeed" => (0, 2),
-                "GoblinSpitFliesSpeed" => (0.1, 5),
-                "GoblinRotFliesLifeSeconds" => (0.5, 5),
-                "GoblinRotFliesOpacityMin" or "GoblinRotFliesOpacityMax" => (0, 1),
-                "GoblinRotFliesMaxTrailBlocks" => (0, 3),
-                "GoblinSpitFliesRadius" => (0.4, 2),
-                "GoblinSpitFliesVerticalExtent" => (0.1, 1),
-                _ => (0, 5)
-            };
-            if (value < min - 0.000001 || value > max + 0.000001) return TextCommandResult.Error($"Use a value between {min} and {max}.");
-            value = Math.Clamp(value, min, max);
-            set(value);
-            return TextCommandResult.Success(string.Format("{0} set to {1:F3} (this session only, not saved to rfmechanics.json)", fieldName, value));
+                return TextCommandResult.Success("Config not loaded.");
+            }
+            if (args.Parsers[0].IsMissing)
+            {
+                return TextCommandResult.Success($"{fieldName}={num.Value:F3}");
+            }
+            double num2 = (float)args[0];
+            if (!double.IsFinite(num2) || num2 < 0.0)
+            {
+                return TextCommandResult.Error("Use a finite non-negative number.");
+            }
+            (double, double) tuple;
+            switch (fieldName)
+            {
+            case "GoblinSpitFliesSize":
+            case "GoblinRotFliesSize":
+                tuple = (0.01, 0.25);
+                break;
+            case "GoblinRotFliesSpeed":
+                tuple = (0.0, 2.0);
+                break;
+            case "GoblinSpitFliesSpeed":
+                tuple = (0.1, 5.0);
+                break;
+            case "GoblinRotFliesLifeSeconds":
+                tuple = (0.5, 5.0);
+                break;
+            case "GoblinRotFliesOpacityMax":
+            case "GoblinRotFliesOpacityMin":
+                tuple = (0.0, 1.0);
+                break;
+            case "GoblinSpitFliesRadius":
+                tuple = (0.4, 2.0);
+                break;
+            case "GoblinSpitFliesVerticalExtent":
+                tuple = (0.1, 1.0);
+                break;
+            default:
+                tuple = (0.0, 5.0);
+                break;
+            }
+            var (num3, num4) = tuple;
+            if (num2 < num3 - 1E-06 || num2 > num4 + 1E-06)
+            {
+                return TextCommandResult.Error($"Use a value between {num3} and {num4}.");
+            }
+            num2 = Math.Clamp(num2, num3, num4);
+            set(num2);
+            return TextCommandResult.Success($"{fieldName} set to {num2:F3} (this session only, not saved to rfmechanics.json)");
         }
 
         public override void Dispose()
         {
             if (harmony != null)
             {
-                harmony.UnpatchAll(HarmonyId);
+                harmony.UnpatchAll("rfmechanics");
                 harmony = null;
             }
-
-            // Static zoom state has no per-entity despawn hook that fires on client disconnect
-            // (EnumDespawnReason.Disconnect means "last player left the server", not this).
             RFElfZoomBehavior.ResetStaticState();
             GoblinRotAuraRegistry.ClearAll();
-
+            GoblinReveal.ClearAll();
             base.Dispose();
         }
 
@@ -224,95 +287,149 @@ namespace rfmechanics
         /// without touching the file, so the user's broken JSON is left in place to fix.</summary>
         private static void LoadConfig(ICoreAPI api)
         {
-            RFMechanicsConfig? loaded;
-            bool malformed = false;
+            bool flag = false;
+            RFMechanicsConfig rFMechanicsConfig;
             try
             {
-                loaded = api.LoadModConfig<RFMechanicsConfig>("rfmechanics.json");
+                rFMechanicsConfig = api.LoadModConfig<RFMechanicsConfig>("rfmechanics.json");
             }
             catch (Exception ex)
             {
                 api.Logger.Error("[rfmechanics] Failed to parse rfmechanics.json, using defaults without overwriting the file: {0}", ex);
-                loaded = null;
-                malformed = true;
+                rFMechanicsConfig = null;
+                flag = true;
             }
-
-            config = loaded ?? new RFMechanicsConfig();
+            config = rFMechanicsConfig ?? new RFMechanicsConfig();
             if (config.MigrateGoblinAura())
-                api.Logger.Notification("[rfmechanics] Migrated goblin visuals revision 3: independent persistent winged spit-charge flies; aura recovery retained.");
+            {
+                api.Logger.Notification("[rfmechanics] Migrated goblin aura revision 4: rot-fly size {0}/speed {1}, spit-fly size {2}/radius {3}/retarget {4}s, aura radius max {5}.", config.GoblinRotFliesSize, config.GoblinRotFliesSpeed, config.GoblinSpitFliesSize, config.GoblinSpitFliesRadius, config.GoblinSpitFliesRetargetSeconds, config.GoblinRotAuraRadiusMax);
+            }
             if (config.MigrateSmellVisuals())
+            {
                 api.Logger.Notification("[rfmechanics] Migrated smell visuals to revision 2: walking/full focus, acquisition 4.5-13.5s, stronger body-size contrast, yellow-green fallback.");
+            }
             if (config.MigrateStepHeight())
+            {
                 api.Logger.Notification("[rfmechanics] Step height revision 2: baseline StepHeightValue={0} for every race, ElfStepHeightOverride={1} for elves. The per-player elf toggle and /rfelfstepheight stay retired.", config.StepHeightValue, config.ElfStepHeightOverride);
+            }
             if (config.MigrateGoblinClimb())
-                api.Logger.Notification("[rfmechanics] Repaired goblin rock-climb prefixes that matched no block: mossystonebricks, lichenstonebricks, peatbrick, refractorybricks.");
+            {
+                api.Logger.Notification("[rfmechanics] Goblin climb revision 2: repaired rock-climb prefixes that matched no block (mossystonebricks-, lichenstonebricks-, peatbrick, refractorybricks).");
+            }
             if (config.MigrateHalfGiantAnimalCarry())
-                api.Logger.Notification("[rfmechanics] Half-Giant animal carry revision 2: reach {0}, size reference {1}; tag-exempt prefixes [{2}] at reach {3}.",
-                    config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryReferenceEntityCode,
-                    string.Join(", ", config.HalfGiantAnimalCarryTagExemptCodePathPrefixes ?? Array.Empty<string>()), config.HalfGiantAnimalCarryTagExemptReach);
+            {
+                api.Logger.Notification("[rfmechanics] Half-Giant animal carry revision 2: reach {0}, size reference {1}; tag-exempt prefixes [{2}] at reach {3}.", config.HalfGiantAnimalCarryReach, config.HalfGiantAnimalCarryReferenceEntityCode, string.Join(", ", config.HalfGiantAnimalCarryTagExemptCodePathPrefixes ?? Array.Empty<string>()), config.HalfGiantAnimalCarryTagExemptReach);
+            }
             if (config.MigrateHalfGiantThrowTuning())
-                api.Logger.Notification("[rfmechanics] Half-Giant throw tuning revision 1: full charge {0}s, power multiplier {1}x, set-down guard {2}ms.",
-                    config.HalfGiantThrowFullChargeSeconds, config.HalfGiantThrowFullChargeSpeedMultiplier, config.HalfGiantAnimalCarryReleaseGuardMilliseconds);
-
-            if (!malformed)
+            {
+                api.Logger.Notification("[rfmechanics] Half-Giant throw tuning revision 1: full charge {0}s, power multiplier {1}x, set-down guard {2}ms.", config.HalfGiantThrowFullChargeSeconds, config.HalfGiantThrowFullChargeSpeedMultiplier, config.HalfGiantAnimalCarryReleaseGuardMilliseconds);
+            }
+            if (config.MigrateHalfGiantWading())
+            {
+                api.Logger.Notification("[rfmechanics] Half-Giant wading revision 1: wading speed factor {0}x.", config.HalfGiantWadingSpeedFactor);
+            }
+            if (config.MigrateFrogWading())
+            {
+                api.Logger.Notification("[rfmechanics] Frog wading revision 2: wading speed factor {0}x, swim line {1} above feet.", config.FrogWadingSpeedFactor, config.FrogSwimLineAboveFeet);
+            }
+            if (config.MigrateBandSizes())
+            {
+                api.Logger.Notification("[rfmechanics] Band sizes revision 1: Lean target size {0}.", config.BandSizes.Lean);
+            }
+            if (config.MigrateOrcTuning())
+            {
+                api.Logger.Notification("[rfmechanics] Orc tuning revision 1: FrenzySatietyGate {0}, BurnProteinPerHp {1}, BurnHealthFracStart {2}.", config.FrenzySatietyGate, config.BurnProteinPerHp, config.BurnHealthFracStart);
+            }
+            if (config.MigrateChunkScar())
+            {
+                api.Logger.Notification("[rfmechanics] Migrated chunk scar revision 1: tracking writes off by default; saved counters untouched.");
+            }
+            if (config.MigrateGoblinAlwaysDetect())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin scouting revision 1: always-detect range {0} blocks (replaces GoblinScoutingContactRevealRange).", config.GoblinAlwaysDetectBlocks);
+            }
+            if (config.MigrateGoblinStealth())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin stealth revision 3: dark ranges crouched {0}/sprinting {1} blocks, reveal {2}s, sneak speed bonus {3}, darkness speed bonus {4}, rot family [{5}].", config.GoblinDarkRangeCrouched, config.GoblinDarkRangeSprinting, config.GoblinRevealSeconds, config.GoblinScoutingSneakSpeedBonus, config.GoblinScoutingDarknessWalkSpeedBonus, string.Join(", ", config.GoblinScoutingDrifterFamilyCodes ?? Array.Empty<string>()));
+            }
+            if (config.MigrateGoblinBuild2())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin build 2 revision 1: skitter {0}s, scatter {1}s, drop strike window {2}s, sun sizzle volume {3}.", config.GoblinSkitterSeconds, config.GoblinScatterSeconds, config.GoblinDropStrikeWindowSeconds, config.GoblinSunSizzleVolume);
+            }
+            if (config.MigrateGoblinPanStart())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin PAN start revision 1: RaceStartLevels has {0} rows; Goblin PAN 5 added unless a Goblin PAN row was already there.", config.RaceStartLevels?.Length ?? 0);
+            }
+            if (config.MigrateGoblinBuild3())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin build 3 revision 1: sun sizzle volume {0}, scavenger range {1}, coat drip colour {2}, rate {3}/s, life {4}s.", config.GoblinSunSizzleVolume, config.GoblinScavengerRange, config.GoblinCoatDripColor, config.GoblinCoatDripRate, config.GoblinCoatDripLifeSeconds);
+            }
+            if (config.MigrateGoblinBuild4())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin build 4 revision 1: rot fly size {0}, sneak speed bonus {1}.", config.GoblinRotFliesSize, config.GoblinScoutingSneakSpeedBonus);
+            }
+            if (config.MigrateOrcBuild1())
+            {
+                api.Logger.Notification("[rfmechanics] Orc build 1 revision 1: band sizes, hunger rates, Lean max health and Bulky ranged accuracy moved to the new defaults where they were still at the old ones.");
+            }
+            if (config.MigrateGoblinBuild6())
+            {
+                api.Logger.Notification("[rfmechanics] Goblin build 6 revision 1: night buzz range {0} blocks.", config.GoblinNightBuzzRange);
+            }
+            if (config.MigrateOrcBuild2())
+            {
+                api.Logger.Notification("[rfmechanics] Orc build 2 revision 1: breath sound {0}, stomach growl sound {1}, Blooded haze density {2}.", config.OrcFrenzyBreathSound, config.OrcStomachGrowlSound, config.HazeBloodedDensity);
+            }
+            if (config.MigrateOrcBuild2Fix())
+            {
+                api.Logger.Notification("[rfmechanics] Orc build 2 fix revision 1: shared carcass seconds {0}, Da Biggest prey volume {1}, Standard Rend volume {2}.", config.OrcSharedCarcassSeconds, config.OrcBiggestPreyMinVolume, config.RendStandardMaxVolume);
+            }
+            if (config.MigrateOrcDev10Fix())
+            {
+                api.Logger.Notification("[rfmechanics] Orc dev.10 fix revision 1: Da Biggest prey volume {0}, prey codes {1}.", config.OrcBiggestPreyMinVolume, string.Join(", ", config.OrcBiggestPreyCodes ?? Array.Empty<string>()));
+            }
+            if (!flag)
             {
                 api.StoreModConfig(config, "rfmechanics.json");
             }
         }
 
-        // ── Curve helpers (shared by patch and command) ──
-
-        /// <summary>
-        /// Compute the depth fraction for a given Y coordinate, clamped to [0, 1].
-        /// Used by both the mining speed curve and the ore yield curve.
-        /// Formula: clamp((SeaLevel - y) / SeaLevel, 0, 1).
-        /// </summary>
-        public static double ComputeDepthFrac(int y, int seaLevel)
+        public static double ComputeDepthFrac(IBlockAccessor accessor, BlockPos pos)
         {
-            if (seaLevel <= 0) return 0.0;
-            return GameMath.Clamp((double)(seaLevel - y) / seaLevel, 0.0, 1.0);
+            int terrainMapheightAt = accessor.GetTerrainMapheightAt(pos);
+            if (terrainMapheightAt <= 0)
+            {
+                return 0.0;
+            }
+            return DwarfStonebraceRules.SurfaceDepthFraction(pos.Y, terrainMapheightAt, config.DwarfStonebraceFullDepthBlocks);
         }
 
-        /// <summary>
-        /// Compute the depth/altitude bonus for a given Y coordinate.
-        /// Formula: depthFrac = (SeaLevel - y) / SeaLevel, altFrac = (y - SeaLevel) / SeaLevel,
-        /// bonus = depthFrac * MiningDepthWeight + altFrac * MiningAltitudeWeight, capped at MiningBonusCap.
-        /// </summary>
-        public static double ComputeBonus(int y, int seaLevel)
+        public static double ComputeAltitudeFrac(int y, int seaLevel)
         {
-            if (seaLevel <= 0) return 0.0;
-            double depthFrac = ComputeDepthFrac(y, seaLevel);
-            double altFrac = GameMath.Clamp((double)(y - seaLevel) / seaLevel, 0.0, 1.0);
-            double bonus = depthFrac * config.MiningDepthWeight + altFrac * config.MiningAltitudeWeight;
-            return Math.Min(bonus, config.MiningBonusCap);
+            if (seaLevel <= 0)
+            {
+                return 0.0;
+            }
+            return GameMath.Clamp((double)(y - seaLevel) / (double)seaLevel, 0.0, 1.0);
         }
 
-        /// <summary>
-        /// Compute the ore yield bonus for a given Y coordinate.
-        /// Depth-only; no altitude component.
-        /// Formula: if depthFrac <= OreThreshold → 0; else
-        ///          OreCeiling * (depthFrac - OreThreshold) / (1 - OreThreshold).
-        /// </summary>
-        public static double ComputeOreBonus(int y, int seaLevel)
+        public static double ComputeBonus(double depthFrac, int y, int seaLevel)
         {
-            if (seaLevel <= 0) return 0.0;
-            double threshold = config.OreThreshold;
-            if (threshold >= 1.0) return 0.0; // divide-by-zero guard
-            double depthFrac = ComputeDepthFrac(y, seaLevel);
-            if (depthFrac <= threshold) return 0.0;
-            return config.OreCeiling * (depthFrac - threshold) / (1.0 - threshold);
+            return Math.Min(depthFrac * config.MiningDepthWeight + ComputeAltitudeFrac(y, seaLevel) * config.MiningAltitudeWeight, config.MiningBonusCap);
         }
 
-        /// <summary>
-        /// Living harvest yield multiplier (E3.1 stub, curve is E4.2). Convex ease-in --
-        /// poor + (full - poor) * (attunement/100)^2 -- so early attunement stays meaningfully
-        /// poor instead of ramping proportionally with a linear curve. Not called from anywhere
-        /// yet; Phase 4 wires this once the harvest tool (shears vs. knife, D3) is decided.
-        /// </summary>
-        public static double ComputeHarvestYieldMultiplier(float attunement)
+        public static double ComputeOreBonus(double depthFrac)
         {
-            double t = GameMath.Clamp(attunement, 0f, 100f) / 100.0;
-            return config.ElfHarvestYieldPoor + (config.ElfHarvestYieldFull - config.ElfHarvestYieldPoor) * t * t;
+            double oreThreshold = config.OreThreshold;
+            if (oreThreshold >= 1.0)
+            {
+                return 0.0;
+            }
+            if (depthFrac <= oreThreshold)
+            {
+                return 0.0;
+            }
+            return config.OreCeiling * (depthFrac - oreThreshold) / (1.0 - oreThreshold);
         }
 
         // ── Command registration ──
@@ -322,91 +439,69 @@ namespace rfmechanics
             base.StartServerSide(api);
             RegisterDwarfDepthCommand(api);
             RegisterStatsFixCommand(api);
-            RegisterPhase0Commands(api);
-            RegisterThewCommand(api);
+            if (Mod.Info.Version.Contains("-dev"))
+            {
+                RegisterPhase0Commands(api);
+            }
+            RegisterBandCommand(api);
             RegisterRotAuraDiagCommand(api);
             RegisterRotAuraDebugCommand(api);
-            RegisterGoblinSpitCommand(api);
             RegisterChunkScarCommand(api);
             RegisterFliesDiagCommand(api);
+            api.Event.ServerRunPhase(EnumServerRunPhase.GameReady, () =>
+            {
+                WarnUnknownTraitCodes(api);
+            });
         }
 
-        /// <summary>Server-side counterpart to the goblin spit ability, dispatched client-side by
-        /// RaceAbilityHotkeyModSystem via RFMechanicsModSystem.TryTriggerGoblinSpit -- ported from
-        /// the old RfGoblinSpitRepairBehavior block-behavior, which ran via vanilla's own
-        /// click-interact dispatch (client-predicted + server-authoritative automatically). A bare
-        /// hotkey has no such dispatch, so this goes through a chat command instead. Repairs
-        /// whatever block the player is currently looking at
-        /// (CurrentBlockSelection) -- present on the base IPlayer interface, so it's populated
-        /// server-side too, and already carries the same reach cap vanilla block selection always
-        /// has. Re-checks race fresh (not the client's cache) since this is the trust boundary for
-        /// a client-triggered command.</summary>
-        private void RegisterGoblinSpitCommand(ICoreServerAPI api)
+        private static void WarnUnknownTraitCodes(ICoreServerAPI api)
         {
-            api.ChatCommands.Create("rfgoblinspit")
-                .WithDescription("Goblin spit repair for the calling player (also bound to a client hotkey, default R).")
-                .RequiresPrivilege(Privilege.chat)
-                .BeginSubCommand("repair")
-                    .HandleWith(args =>
+            RFMechanicsConfig rFMechanicsConfig = Config;
+            if (rFMechanicsConfig == null || !api.ModLoader.IsModEnabled("raceframework"))
+            {
+                return;
+            }
+            CharacterSystem modSystem = api.ModLoader.GetModSystem<CharacterSystem>();
+            if (modSystem == null)
+            {
+                return;
+            }
+            HashSet<string> hashSet = new HashSet<string>(modSystem.TraitsByCode.Keys, StringComparer.Ordinal);
+            foreach (CharacterClass characterClass in modSystem.characterClasses)
+            {
+                if (characterClass?.Traits != null)
+                {
+                    string[] traits = characterClass.Traits;
+                    foreach (string item in traits)
                     {
-                        IPlayer player = args.Caller.Player;
-                        if (player == null)
-                            return TextCommandResult.Success("No player context.");
-
-                        var cfg = Config;
-                        if (cfg == null || !cfg.EnableGoblinSpitCharges)
-                            return TextCommandResult.Success("Goblin spit charges are disabled.");
-
-                        if (!RaceTraits.HasTrait(player, cfg.GoblinTraitCode))
-                            return TextCommandResult.Success("Not a goblin.");
-
-                        BlockSelection blockSel = player.CurrentBlockSelection;
-                        if (blockSel == null)
-                            return TextCommandResult.Success("Nothing in reach to repair.");
-
-                        IWorldAccessor world = api.World;
-                        if (!world.Claims.TryAccess(player, blockSel.Position, EnumBlockAccessFlags.BuildOrBreak))
-                            return TextCommandResult.Success("You don't have access to build here.");
-
-                        EntityPlayer entityPlayer = player.Entity;
-                        const string SpitChargesKey = "rfmechanics:spitCharges";
-                        int charges = entityPlayer.WatchedAttributes.GetInt(SpitChargesKey, 0);
-                        if (charges <= 0)
-                            { RaceFeedbackModSystem.Send(entityPlayer, "spit-empty"); return TextCommandResult.Success(); }
-
-                        Block block = world.BlockAccessor.GetBlock(blockSel.Position);
-                        var bec = block?.GetBEBehavior<BEBehaviorShapeFromAttributes>(blockSel.Position);
-                        if (bec == null)
-                            { RaceFeedbackModSystem.Send(entityPlayer, "spit-invalid"); return TextCommandResult.Success(); }
-
-                        if (bec.repairState >= 1f || bec.reparability <= 1)
-                            { RaceFeedbackModSystem.Send(entityPlayer, "spit-full"); return TextCommandResult.Success(); }
-
-                        double repairQuantity = cfg.SpitRepairGain;
-                        if (repairQuantity < 0.001)
-                            return TextCommandResult.Success("Your spit has hardened -- no repair applied.");
-
-                        bec.repairState += (float)(repairQuantity * 5 / (bec.reparability - 1));
-
-                        // Vanilla's own BlockBehaviorReparable never calls MarkDirty either -- it
-                        // gets away with that because OnBlockInteractStart runs on both sides via
-                        // the click-interact dispatch, so the client's own local copy of
-                        // repairState is set directly by its own predicted execution. This command
-                        // only ever runs server-side, so without an explicit MarkDirty the client's
-                        // BE never re-syncs and the tooltip stays frozen at its last known value.
-                        bec.Blockentity.MarkDirty();
-
-                        int remaining = charges - 1;
-                        entityPlayer.WatchedAttributes.SetInt(SpitChargesKey, remaining);
-
-                        // Server-triggered PlaySoundAt broadcasts to nearby clients on its own --
-                        // no client-side branch needed here, unlike the old dual-invocation block behavior.
-                        world.PlaySoundAt(AssetLocation.Create("sounds/player/gluerepair"), blockSel.Position, 0, player, true, 8);
-
-                        RaceFeedbackModSystem.Send(entityPlayer, remaining == 0 ? "spit-last" : "spit-repaired");
-                        return TextCommandResult.Success();
-                    })
-                .EndSubCommand();
+                        hashSet.Add(item);
+                    }
+                }
+            }
+            if (hashSet.Count == 0)
+            {
+                return;
+            }
+            (string, string)[] array = new (string, string)[9]
+            {
+                ("DwarfTraitCode", rFMechanicsConfig.DwarfTraitCode),
+                ("ElfTraitCode", rFMechanicsConfig.ElfTraitCode),
+                ("OrcTraitCode", rFMechanicsConfig.OrcTraitCode),
+                ("GoblinTraitCode", rFMechanicsConfig.GoblinTraitCode),
+                ("HalfGiantTraitCode", rFMechanicsConfig.HalfGiantTraitCode),
+                ("FrogTraitCode", rFMechanicsConfig.FrogTraitCode),
+                ("GnomeTraitCode", rFMechanicsConfig.GnomeTraitCode),
+                ("HalflingTraitCode", rFMechanicsConfig.HalflingTraitCode),
+                ("rfdiag", "rf-dwarf-negative")
+            };
+            for (int i = 0; i < array.Length; i++)
+            {
+                var (text, text2) = array[i];
+                if (!string.IsNullOrEmpty(text2) && !hashSet.Contains(text2))
+                {
+                    api.Logger.Warning("[rfmechanics] {0} '{1}' is not a loaded trait code", text, text2);
+                }
+            }
         }
 
         /// <summary>Chunk scar tracker commands (RFMechanicsConfig.
@@ -657,67 +752,76 @@ namespace rfmechanics
         /// reading them from a client-side registration would silently return null/default.</summary>
         private void RegisterDwarfDepthCommand(ICoreAPI api)
         {
-            api.ChatCommands.Create("dwarfdepth")
-                .WithDescription("Print depth/altitude curve debug info for the calling player")
-                .RequiresPrivilege(Privilege.chat)
-                .HandleWith(args =>
+            api.ChatCommands.Create("dwarfdepth").WithDescription("Print depth/altitude curve debug info for the calling player").RequiresPrivilege(Privilege.chat)
+                .HandleWith((TextCommandCallingArgs args) =>
                 {
                     IPlayer player = args.Caller.Player;
                     if (player == null)
+                    {
                         return TextCommandResult.Success("No player context.");
-
-                    int y = (int)player.Entity.Pos.Y;
+                    }
+                    BlockPos asBlockPos = player.Entity.Pos.AsBlockPos;
+                    int y = asBlockPos.Y;
                     int seaLevel = api.World.SeaLevel;
-
-                    bool hasClass = player.Entity.WatchedAttributes.GetString("characterClass") != null;
-                    bool hasTrait = RaceTraits.HasTrait(player, config.DwarfTraitCode);
-
-                    double depthFrac = GameMath.Clamp((double)(seaLevel - y) / seaLevel, 0.0, 1.0);
-                    double altFrac = GameMath.Clamp((double)(y - seaLevel) / seaLevel, 0.0, 1.0);
-                    double bonus = ComputeBonus(y, seaLevel);
-                    double multiplier = 1.0 + bonus;
-
-                    string msg = string.Format(
-                        "Y={0} SeaLevel={1} depthFrac={2:F4} altFrac={3:F4} bonus={4:F4} multiplier={5:F4} hasClass={6} traitDetected={7} traitCode={8}",
-                        y, seaLevel, depthFrac, altFrac, bonus, multiplier, hasClass, hasTrait, config.DwarfTraitCode);
-
-                    return TextCommandResult.Success(msg);
+                    int terrainMapheightAt = api.World.BlockAccessor.GetTerrainMapheightAt(asBlockPos);
+                    bool flag = player.Entity.WatchedAttributes.GetString("characterClass") != null;
+                    bool flag2 = RaceTraits.HasTrait(player, config.DwarfTraitCode);
+                    double num = ComputeDepthFrac(api.World.BlockAccessor, asBlockPos);
+                    double num2 = ComputeAltitudeFrac(y, seaLevel);
+                    double num3 = ComputeBonus(num, y, seaLevel);
+                    double num4 = 1.0 + num3;
+                    InlineArray10<object> buffer = default;
+                    buffer[0] = y;
+                    buffer[1] = terrainMapheightAt;
+                    buffer[2] = seaLevel;
+                    buffer[3] = num;
+                    buffer[4] = num2;
+                    buffer[5] = num3;
+                    buffer[6] = num4;
+                    buffer[7] = flag;
+                    buffer[8] = flag2;
+                    buffer[9] = config.DwarfTraitCode;
+                    return TextCommandResult.Success(string.Format("Y={0} SurfaceY={1} SeaLevel={2} depthFrac={3:F4} altFrac={4:F4} bonus={5:F4} multiplier={6:F4} hasClass={7} traitDetected={8} traitCode={9}", (ReadOnlySpan<object?>)buffer));
                 });
-
-            api.ChatCommands.Create("rfdiag")
-                .WithDescription("Dump raw traits and blended stats for the calling player (diagnostic)")
-                .RequiresPrivilege(Privilege.chat)
-                .HandleWith(args =>
+            api.ChatCommands.Create("rfdiag").WithDescription("Dump raw traits and blended stats for the calling player (diagnostic)").RequiresPrivilege(Privilege.chat)
+                .HandleWith((TextCommandCallingArgs args) =>
                 {
                     IPlayer player = args.Caller.Player;
                     if (player == null)
+                    {
                         return TextCommandResult.Success("No player context.");
-
-                    var wa = player.Entity.WatchedAttributes;
-                    string[] extraTraits = wa.GetStringArray("extraTraits", null);
-                    string extraTraitsStr = extraTraits == null ? "(null)" : string.Join(",", extraTraits);
-
-                    float walkspeed = player.Entity.Stats.GetBlended("walkspeed");
-                    float hungerrate = player.Entity.Stats.GetBlended("hungerrate");
-
-                    var charSys = api.ModLoader.GetModSystem<CharacterSystem>();
-                    bool hasClass = !string.IsNullOrEmpty(wa.GetString("characterClass"));
-                    bool hasPositive = hasClass && charSys != null && charSys.HasTrait(player, "rf-dwarf-positive");
-                    bool hasRfNegative = hasClass && charSys != null && charSys.HasTrait(player, "rf-dwarf-negative");
-                    bool hasLrNegative = hasClass && charSys != null && charSys.HasTrait(player, "dwarf-negative");
-                    bool hasElfPositive = hasClass && charSys != null && charSys.HasTrait(player, config.ElfTraitCode);
-
-                    float bankedClimbSeconds = player.Entity.Attributes.GetFloat("rf-climbseconds");
-                    float flushTimer = player.Entity.Attributes.GetFloat("rf-climbflush");
-
-                    var hungerBhv = player.Entity.GetBehavior<EntityBehaviorHunger>();
-                    string saturationStr = hungerBhv == null ? "(no hunger behavior)" : string.Format("{0:F1}/{1:F1}", hungerBhv.Saturation, hungerBhv.MaxSaturation);
-
-                    string msg = string.Format(
-                        "extraTraits=[{0}] walkspeed={1:F4} hungerrate={2:F4} rf-dwarf-positive={3} rf-dwarf-negative={4} dwarf-negative={5} {6}={7} bankedClimbSeconds={8:F2} flushTimer={9:F2} saturation={10}",
-                        extraTraitsStr, walkspeed, hungerrate, hasPositive, hasRfNegative, hasLrNegative, config.ElfTraitCode, hasElfPositive, bankedClimbSeconds, flushTimer, saturationStr);
-
-                    return TextCommandResult.Success(msg + "\n" + FormatStatBreakdown(player, "miningSpeedMul") + "\n" + FormatStatBreakdown(player, "forageDropRate") + "\n" + FormatStatBreakdown(player, "wildCropDropRate") + "\n" + FormatStatBreakdown(player, "hungerrate") + "\n" + FormatStatBreakdown(player, "walkspeed"));
+                    }
+                    SyncedTreeAttribute watchedAttributes = player.Entity.WatchedAttributes;
+                    string[] stringArray = watchedAttributes.GetStringArray("extraTraits");
+                    string text = ((stringArray == null) ? "(null)" : string.Join(",", stringArray));
+                    float blended = player.Entity.Stats.GetBlended("walkspeed");
+                    float blended2 = player.Entity.Stats.GetBlended("hungerrate");
+                    CharacterSystem modSystem = api.ModLoader.GetModSystem<CharacterSystem>();
+                    bool flag = !string.IsNullOrEmpty(watchedAttributes.GetString("characterClass"));
+                    bool flag2 = flag && modSystem != null && modSystem.HasTrait(player, "rf-dwarf-positive");
+                    bool flag3 = flag && modSystem != null && modSystem.HasTrait(player, "rf-dwarf-negative");
+                    bool flag4 = flag && modSystem != null && modSystem.HasTrait(player, "dwarf-negative");
+                    bool flag5 = flag && modSystem != null && modSystem.HasTrait(player, config.ElfTraitCode);
+                    float num = player.Entity.Attributes.GetFloat("rf-climbseconds");
+                    float num2 = player.Entity.Attributes.GetFloat("rf-climbflush");
+                    EntityBehaviorHunger behavior = player.Entity.GetBehavior<EntityBehaviorHunger>();
+                    string text2 = ((behavior == null) ? "(no hunger behavior)" : $"{behavior.Saturation:F1}/{behavior.MaxSaturation:F1}");
+                    PlayerRace playerRace = player.Entity.GetBehavior<PlayerRaceBehavior>()?.Race ?? PlayerRace.None;
+                    InlineArray12<object> buffer = default;
+                    buffer[0] = playerRace;
+                    buffer[1] = text;
+                    buffer[2] = blended;
+                    buffer[3] = blended2;
+                    buffer[4] = flag2;
+                    buffer[5] = flag3;
+                    buffer[6] = flag4;
+                    buffer[7] = config.ElfTraitCode;
+                    buffer[8] = flag5;
+                    buffer[9] = num;
+                    buffer[10] = num2;
+                    buffer[11] = text2;
+                    string text3 = string.Format("Race={0} extraTraits=[{1}] walkspeed={2:F4} hungerrate={3:F4} rf-dwarf-positive={4} rf-dwarf-negative={5} dwarf-negative={6} {7}={8} bankedClimbSeconds={9:F2} flushTimer={10:F2} saturation={11}", (ReadOnlySpan<object?>)buffer);
+                    return TextCommandResult.Success(text3 + "\n" + FormatStatBreakdown(player, "miningSpeedMul") + "\n" + FormatStatBreakdown(player, "forageDropRate") + "\n" + FormatStatBreakdown(player, "wildCropDropRate") + "\n" + FormatStatBreakdown(player, "hungerrate") + "\n" + FormatStatBreakdown(player, "walkspeed"));
                 });
         }
 
@@ -770,156 +874,126 @@ namespace rfmechanics
                 });
         }
 
-        /// <summary>Orc Thew diagnostics: current value plus a named per-condition readout so
-        /// gain/decay tuning can be debugged without guessing which condition is failing.
-        /// Root-privileged since "set" force-sets Thew for testing. Message formatting avoids
-        /// bare '&lt;'/'&gt;' -- see FormatStatBreakdown's chat-rendering landmine.</summary>
-        private void RegisterThewCommand(ICoreServerAPI api)
+        private void RegisterBandCommand(ICoreServerAPI api)
         {
             CommandArgumentParsers parsers = api.ChatCommands.Parsers;
-
-            api.ChatCommands.Create("rfthew")
-                .WithDescription("Orc Thew diagnostics: current value, named gain/decay condition readout, and a root-only override.")
-                .RequiresPrivilege(Privilege.root)
+            api.ChatCommands.Create("rfband").WithDescription("Orc band diagnostics: band, protein fraction, size readout, and a root-only override.").RequiresPrivilege(Privilege.root)
                 .BeginSubCommand("dump")
-                    .WithDescription("Dump Thew value and named gain/decay condition readout for the calling player.")
-                    .HandleWith(args =>
+                .WithDescription("Dump band, protein fraction, size and rf-orc-state for the calling player, or a named online player.")
+                .WithArgs(parsers.OptionalWord("player"))
+                .HandleWith((TextCommandCallingArgs args) =>
+                {
+                    IPlayer player = ResolveTargetPlayer(api, args, (string)args[0]);
+                    if (player == null)
                     {
-                        IPlayer player = args.Caller.Player;
-                        if (player == null)
-                            return TextCommandResult.Success("No player context.");
-
-                        var cfg = Config;
-                        if (cfg == null)
-                            return TextCommandResult.Success("Config not loaded.");
-
-                        Entity entity = player.Entity;
-                        var thewBhv = entity.GetBehavior<ThewBehavior>();
-                        float thew = thewBhv != null ? thewBhv.Thew : entity.Attributes.GetFloat("rf-orc-thew", 0f);
-
-                        string charClass = entity.WatchedAttributes.GetString("characterClass");
-                        bool isOrc = RaceTraits.HasTrait(player, cfg.OrcTraitCode);
-
-                        var hunger = entity.GetBehavior<EntityBehaviorHunger>();
-                        if (hunger == null || hunger.MaxSaturation <= 0f)
-                            return TextCommandResult.Success(string.Format("thew={0:F4} orc={1} (no hunger behavior)", thew, isOrc));
-
-                        float satFrac = hunger.Saturation / hunger.MaxSaturation;
-                        bool proteinGated = ThewBehavior.IsProteinGated(hunger, cfg);
-
-                        EnumFoodCategory lastFoodCat = (EnumFoodCategory)entity.Attributes.GetInt(ThewBehavior.LastFoodCategoryKey, (int)EnumFoodCategory.NoNutrition);
-                        bool foodTypeBlocksGain = cfg.EnableThewFoodTypeGate && ThewBehavior.IsNonProteinPlantCategory(lastFoodCat);
-
-                        string zone = ThewBehavior.SatietyZoneName(hunger, satFrac, cfg);
-                        bool gaining = isOrc && zone == "Gain" && proteinGated && !foodTypeBlocksGain;
-
-                        string[] extraTraits = entity.WatchedAttributes.GetStringArray("extraTraits", null);
-                        string extraTraitsStr = extraTraits == null ? "(null)" : string.Join(",", extraTraits);
-
-                        string bandStr = "(no band behavior)";
-                        var bandBhv = entity.GetBehavior<BandBehavior>();
-                        if (bandBhv != null)
-                        {
-                            BandBehavior.Band band = bandBhv.CurrentBand;
-                            float actualSize = entity.WatchedAttributes.GetFloat("entitySize", 1f);
-                            float targetSize = BandBehavior.ComputeTargetSize(thew, cfg);
-                            bandStr = string.Format(
-                                "band={0} entitySize={1:F3} thewTargetSize={2:F3} sizeRatePerSec={3:F4} hungerrateMult={4:F2} walkspeedDelta={5:F2} seekRangeDelta={6:F2} maxHpExtra={7:F1} thewGainMult={8:F2}",
-                                band, actualSize, targetSize, cfg.SizeChangeRatePerSecond,
-                                BandBehavior.Pick(cfg.HungerRateMult, band), BandBehavior.Pick(cfg.WalkSpeedDelta, band),
-                                BandBehavior.Pick(cfg.AnimalSeekingRangeDelta, band), BandBehavior.Pick(cfg.MaxHpExtraPoints, band),
-                                BandBehavior.Pick(cfg.ThewGainBandMult, band));
-                            if (band == BandBehavior.Band.Bulky)
-                            {
-                                bandStr += string.Format(" +meleeDamage={0:F2} armorWalkSpeedAffDelta={1:F2}",
-                                    cfg.BulkyMeleeDamageBonus, cfg.BulkyArmorWalkSpeedAffectednessDelta);
-                            }
-                        }
-
-                        string burnStr = "(no burn behavior)";
-                        var burnBhv = entity.GetBehavior<BurnBehavior>();
-                        if (burnBhv != null)
-                        {
-                            var healthBhv = entity.GetBehavior<EntityBehaviorHealth>();
-                            string healthStr = healthBhv == null ? "?" : string.Format("{0:F1}/{1:F1}", healthBhv.Health, healthBhv.MaxHealth);
-                            burnStr = string.Format(
-                                "burnActive={0} health={1} activationGap={2:F2} maxHealPerSec={3:F2} curveExp={4:F1} thewPerHp={5:F3} debtIncurredThisBurn={6:F4}",
-                                burnBhv.Burning, healthStr, cfg.BurnActivationHealthFracGap, cfg.BurnMaxHealPerSecond, cfg.BurnCurveExponent, cfg.BurnThewPerHp, burnBhv.DebtIncurredThisBurn);
-                        }
-
-                        string frenzyStr = "(no frenzy behavior)";
-                        var frenzyBhv = entity.GetBehavior<FrenzyBehavior>();
-                        if (frenzyBhv != null)
-                        {
-                            float frenzyCurveMult = FrenzyBehavior.ComputeCurveMult(satFrac, cfg);
-                            bool frenzyStalled = thewBhv != null && thewBhv.Thew <= 0f && (thewBhv.BurnDebt + thewBhv.FrenzyDebt) > 0f;
-                            frenzyStr = string.Format(
-                                "frenzyCurveMult={0:F3} stalled={1} walkspeedBonus={2:F3} jumpBonus={3:F3} debtGate={4:F2} debtPerGameHour={5:F3}",
-                                frenzyCurveMult, frenzyStalled, (float)cfg.FrenzyMaxSpeedBonus * frenzyCurveMult, (float)cfg.FrenzyMaxJumpBonus * frenzyCurveMult, cfg.FrenzyDebtSatietyThreshold, cfg.FrenzyDebtPerGameHour);
-                            frenzyStr += $" exertion={frenzyBhv.LastExertion:F2} actualDebtPerHour={frenzyBhv.LastDebtPerHour:F4} netThewLossPerHour={entity.WatchedAttributes.GetFloat(ThewBehavior.LossRateKey):F4}";
-                        }
-
-                        string debtStr = thewBhv != null
-                            ? string.Format("burnDebt={0:F4} frenzyDebt={1:F4} totalDebt={2:F4} drainPerHour={3:F3}",
-                                thewBhv.BurnDebt, thewBhv.FrenzyDebt, thewBhv.BurnDebt + thewBhv.FrenzyDebt, cfg.DebtDrainPerHour)
-                            : "(no thew behavior)";
-
-                        string resistStr = isOrc && entity is EntityPlayer skinPlayer
-                            ? entity.Api.ModLoader.GetModSystem<OrcSkinModSystem>().Describe(skinPlayer)
-                            : "(not orc)";
-                        string msg = string.Format(
-                            "thew={0:F4} orc={1} charClass={2} extraTraits=[{3}] satFrac={4:F3} zone={5} (gainGate {6:F2} lowSatietyThreshold {7:F2}) protein={8:F1} dairy={9:F1} proteinGated={10} (threshold {11:F1}, Protein OR Dairy) lastFoodCategory={12} foodTypeBlocksGain={13} gaining={14} {15} {16} {17} {18} {19}",
-                            thew, isOrc, charClass ?? "(null)", extraTraitsStr, satFrac, zone, cfg.ThewGainSatietyGate, cfg.ThewDecayLowSatietyThreshold, hunger.ProteinLevel, hunger.DairyLevel, proteinGated, cfg.ProteinGateLevel, lastFoodCat, foodTypeBlocksGain, gaining, debtStr, bandStr, burnStr, frenzyStr, resistStr);
-
-                        return TextCommandResult.Success(msg);
-                    })
-                .EndSubCommand()
-                .BeginSubCommand("set")
-                    .WithDescription("Force-set Thew on the calling player (testing only).")
-                    .WithArgs(parsers.Float("value"))
-                    .HandleWith(args =>
+                        return TextCommandResult.Error("No such player online.");
+                    }
+                    RFMechanicsConfig rFMechanicsConfig = Config;
+                    if (rFMechanicsConfig == null)
                     {
-                        IPlayer player = args.Caller.Player;
-                        if (player == null)
-                            return TextCommandResult.Success("No player context.");
-
-                        var thewBhv = player.Entity.GetBehavior<ThewBehavior>();
-                        if (thewBhv == null)
-                            return TextCommandResult.Success("ThewBehavior not attached to this entity (relog after a fresh deploy?).");
-
-                        thewBhv.Thew = (float)args[0];
-                        return TextCommandResult.Success(string.Format("Thew set to {0:F4}", thewBhv.Thew));
-                    })
+                        return TextCommandResult.Success("Config not loaded.");
+                    }
+                    Entity entity = player.Entity;
+                    bool flag = RaceTraits.HasTrait(player, rFMechanicsConfig.OrcTraitCode);
+                    BandBehavior behavior = entity.GetBehavior<BandBehavior>();
+                    float num = entity.WatchedAttributes.GetFloat("entitySize", 1f);
+                    string text;
+                    if (behavior == null)
+                    {
+                        text = "(no band behavior)";
+                    }
+                    else
+                    {
+                        InlineArray5<object> buffer = default;
+                        buffer[0] = behavior.CurrentBand;
+                        buffer[1] = (int)behavior.CurrentBand;
+                        buffer[2] = entity.Attributes.GetBool("rf-orc-band-active");
+                        buffer[3] = num;
+                        buffer[4] = behavior.TargetSize;
+                        text = string.Format("band={0} ({1}) bandActive={2} entitySize={3:F3} targetSize={4:F3}", (ReadOnlySpan<object?>)buffer);
+                    }
+                    string text2 = text;
+                    EntityBehaviorHunger behavior2 = entity.GetBehavior<EntityBehaviorHunger>();
+                    string text3 = ((behavior2 == null) ? "(no hunger behavior)" : $"proteinFrac={((behavior2.MaxSaturation > 0f) ? (behavior2.ProteinLevel / behavior2.MaxSaturation) : 0f):F3} protein={behavior2.ProteinLevel:F1} maxSaturation={behavior2.MaxSaturation:F1}");
+                    int num2 = entity.WatchedAttributes.GetInt("rf-orc-state");
+                    InlineArray5<object> buffer2 = default;
+                    buffer2[0] = num2;
+                    buffer2[1] = (num2 & 1) != 0;
+                    buffer2[2] = (num2 & 2) != 0;
+                    buffer2[3] = (num2 & 4) != 0;
+                    buffer2[4] = OrcState.BloodedSecondsLeft(entity);
+                    string text4 = string.Format("state={0} (burn={1} frenzy={2} blooded={3} bloodedSecondsLeft={4:F0})", (ReadOnlySpan<object?>)buffer2);
+                    InlineArray5<object> buffer3 = default;
+                    buffer3[0] = player.PlayerName;
+                    buffer3[1] = flag;
+                    buffer3[2] = text2;
+                    buffer3[3] = text3;
+                    buffer3[4] = text4;
+                    return TextCommandResult.Success(string.Format("player={0} orc={1} {2} {3} {4}", (ReadOnlySpan<object?>)buffer3));
+                })
                 .EndSubCommand()
                 .BeginSubCommand("setband")
-                    .WithDescription("Force-set the calling player's Band directly (testing only) -- bypasses hysteresis, applies stats only. entitySize is unaffected: it tracks Thew continuously, not band.")
-                    .WithArgs(parsers.Word("band", new[] { "lean", "standard", "bulky" }))
-                    .HandleWith(args =>
+                .WithDescription("Force-set a band directly (testing only) -- bypasses hysteresis, applies stats and the size target -- for the calling player, or a named online player.")
+                .WithArgs(parsers.Word("band", new string[6] { "lean", "standard", "bulky", "0", "1", "2" }), parsers.OptionalWord("player"))
+                .HandleWith((TextCommandCallingArgs args) =>
+                {
+                    IPlayer player = ResolveTargetPlayer(api, args, (string)args[1]);
+                    if (player == null)
                     {
-                        IPlayer player = args.Caller.Player;
-                        if (player == null)
-                            return TextCommandResult.Success("No player context.");
-
-                        var bandBhv = player.Entity.GetBehavior<BandBehavior>();
-                        if (bandBhv == null)
-                            return TextCommandResult.Success("BandBehavior not attached to this entity (relog after a fresh deploy?).");
-
-                        string raw = (string)args[0];
-                        string arg = raw?.ToLowerInvariant() ?? "";
-                        BandBehavior.Band? band = arg switch
-                        {
-                            "lean" => BandBehavior.Band.Lean,
-                            "standard" => BandBehavior.Band.Standard,
-                            "bulky" => BandBehavior.Band.Bulky,
-                            _ => (BandBehavior.Band?)null
-                        };
-                        if (band == null)
-                            return TextCommandResult.Success(string.Format("Unrecognized band '{0}' (raw arg: '{1}') -- use lean/standard/bulky.", arg, raw ?? "(null)"));
-
-                        bandBhv.ForceBand(band.Value);
-                        return TextCommandResult.Success(string.Format("Band forced to {0} (parsed from '{1}').", band.Value, raw));
-                    })
+                        return TextCommandResult.Error("No such player online.");
+                    }
+                    BandBehavior behavior = player.Entity.GetBehavior<BandBehavior>();
+                    if (behavior == null)
+                    {
+                        return TextCommandResult.Success("BandBehavior not attached to this entity (relog after a fresh deploy?).");
+                    }
+                    string text = (string)args[0];
+                    string text2 = text?.ToLowerInvariant() ?? "";
+                    BandBehavior.Band? band;
+                    switch (text2)
+                    {
+                    case "lean":
+                    case "0":
+                        band = BandBehavior.Band.Lean;
+                        break;
+                    case "standard":
+                    case "1":
+                        band = BandBehavior.Band.Standard;
+                        break;
+                    case "bulky":
+                    case "2":
+                        band = BandBehavior.Band.Bulky;
+                        break;
+                    default:
+                        band = null;
+                        break;
+                    }
+                    BandBehavior.Band? band2 = band;
+                    if (!band2.HasValue)
+                    {
+                        return TextCommandResult.Success(string.Format("Unrecognized band '{0}' (raw arg: '{1}') -- use lean/standard/bulky or 0/1/2.", text2, text ?? "(null)"));
+                    }
+                    behavior.ForceBand(band2.Value);
+                    return TextCommandResult.Success($"{player.PlayerName}'s band forced to {band2.Value} (parsed from '{text}').");
+                })
                 .EndSubCommand();
+        }
+
+        private static IPlayer? ResolveTargetPlayer(ICoreServerAPI api, TextCommandCallingArgs args, string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return args.Caller.Player;
+            }
+            IPlayer[] allOnlinePlayers = api.World.AllOnlinePlayers;
+            foreach (IPlayer player in allOnlinePlayers)
+            {
+                if (string.Equals(player.PlayerName, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return player;
+                }
+            }
+            return null;
         }
 
         // LOAD-BEARING: originally written for the PHASE0-DIAG diagnostics below, but

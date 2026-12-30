@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
+using System;
 
 namespace rfmechanics
 {
@@ -31,15 +32,11 @@ namespace rfmechanics
         // One ability per race is assumed, for both the press table below and the held abilities
         // handled elsewhere -- a race needing a second ability needs a redesign here, not a second
         // dictionary entry or a second hotkey.
-        private static readonly Dictionary<PlayerRace, System.Func<ICoreClientAPI, bool>> PressAbilities = new()
+        private static readonly Dictionary<PlayerRace, System.Func<ICoreClientAPI, bool>> PressAbilities = new Dictionary<PlayerRace, System.Func<ICoreClientAPI, bool>>
         {
-            [PlayerRace.Dwarf] = api => api.ModLoader.GetModSystem<DwarfOreSongModSystem>().TryTrigger(api),
-            [PlayerRace.Goblin] = api => api.ModLoader.GetModSystem<RFMechanicsModSystem>().TryTriggerGoblinSpit(api),
-            [PlayerRace.HalfGiant] = api =>
-            {
-                api.SendChatMessage("/rfhalfgiantcarry use");
-                return true;
-            },
+            [PlayerRace.Dwarf] = (ICoreClientAPI api) => api.ModLoader.GetModSystem<DwarfOreSongModSystem>().TryTrigger(api),
+            [PlayerRace.Goblin] = (ICoreClientAPI api) => api.ModLoader.GetModSystem<GoblinWallLeapModSystem>().TryPress(api) || api.ModLoader.GetModSystem<GoblinGnawModSystem>().TryPress(api) || api.ModLoader.GetModSystem<GoblinSpitKeyModSystem>().TryPress(api),
+            [PlayerRace.HalfGiant] = (ICoreClientAPI api) => api.ModLoader.GetModSystem<HalfGiantRockPullHoldModSystem>().OnRaceAbilityPress()
         };
 
         public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
@@ -47,13 +44,10 @@ namespace rfmechanics
         public override void StartClientSide(ICoreClientAPI api)
         {
             base.StartClientSide(api);
-            api.Input.RegisterHotKey("rfraceability", "Race Ability", GlKeys.R, HotkeyType.CharacterControls);
-            api.Input.SetHotKeyHandler("rfraceability", _ => Dispatch(api));
-
-            // New code, not the retired "rfelfstepheighttoggle" that held Ctrl+H before M1 --
-            // see the orphaned-rebind warning above.
-            api.Input.RegisterHotKey("rfclamber", "Race Stance (Clamber / Watchfulness / Hunt)", GlKeys.H, HotkeyType.CharacterControls, ctrlPressed: true);
-            api.Input.SetHotKeyHandler("rfclamber", _ => DispatchClamber(api));
+            api.Input.RegisterHotKey("rfraceability", "Race Ability", GlKeys.R);
+            api.Input.SetHotKeyHandler("rfraceability", (KeyCombination _) => Dispatch(api));
+            api.Input.RegisterHotKey("rfclamber", "Race Stance (Stonebrace / Watchfulness / Hunt / Clamber / Bog)", GlKeys.H, HotkeyType.CharacterControls, altPressed: false, ctrlPressed: true);
+            api.Input.SetHotKeyHandler("rfclamber", (KeyCombination _) => DispatchClamber(api));
         }
 
         /// <summary>Race lookup uses the cached path (PlayerRaceBehavior.Race), never a fresh
@@ -62,26 +56,35 @@ namespace rfmechanics
         /// press.</summary>
         private static bool Dispatch(ICoreClientAPI api)
         {
-            IPlayer? player = api.World.Player;
-            PlayerRace race = player?.Entity?.GetBehavior<PlayerRaceBehavior>()?.Race ?? PlayerRace.None;
-
-            return PressAbilities.TryGetValue(race, out var ability) && ability(api);
+            if (api.ModLoader.GetModSystem<GnomeTrickModSystem>().OnRaceKeyDown())
+            {
+                return true;
+            }
+            if (api.ModLoader.GetModSystem<OrcRoarClient>().OnRaceKeyDown())
+            {
+                return true;
+            }
+            PlayerRace valueOrDefault = (api.World.Player?.Entity?.GetBehavior<PlayerRaceBehavior>()?.Race).GetValueOrDefault();
+            if (PressAbilities.TryGetValue(valueOrDefault, out System.Func<ICoreClientAPI, bool> value))
+            {
+                return value(api);
+            }
+            return false;
         }
 
         /// <summary>Other races fall through; the server validates each stance request independently.</summary>
         private static bool DispatchClamber(ICoreClientAPI api)
         {
-            IPlayer? player = api.World.Player;
-            PlayerRace race = player?.Entity?.GetBehavior<PlayerRaceBehavior>()?.Race ?? PlayerRace.None;
-            if (race == PlayerRace.Elf)
-                return api.ModLoader.GetModSystem<ElfWatchfulnessModSystem>().TryToggle();
-            if (race == PlayerRace.Orc)
-                return api.ModLoader.GetModSystem<OrcHuntModSystem>().TryToggle();
-            if (race == PlayerRace.Dwarf)
-                return api.ModLoader.GetModSystem<DwarfStonebraceModSystem>().TryToggle(api);
-            if (race != PlayerRace.Goblin) return false;
-
-            return api.ModLoader.GetModSystem<GoblinClamberStanceModSystem>().TryToggle(api);
+            return (api.World.Player?.Entity?.GetBehavior<PlayerRaceBehavior>()?.Race).GetValueOrDefault() switch
+            {
+                PlayerRace.Elf => api.ModLoader.GetModSystem<ElfWatchfulnessModSystem>().TryToggle(), 
+                PlayerRace.Orc => api.ModLoader.GetModSystem<OrcHuntModSystem>().TryToggle(), 
+                PlayerRace.Dwarf => api.ModLoader.GetModSystem<DwarfStonebraceModSystem>().TryToggle(api), 
+                PlayerRace.Frog => api.ModLoader.GetModSystem<FrogBogStanceModSystem>().TryToggle(api), 
+                PlayerRace.Gnome => api.ModLoader.GetModSystem<GnomePropStanceModSystem>().TryToggle(api), 
+                PlayerRace.Goblin => api.ModLoader.GetModSystem<GoblinClamberStanceModSystem>().TryToggle(api), 
+                _ => false, 
+            };
         }
     }
 }

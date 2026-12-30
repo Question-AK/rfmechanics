@@ -30,11 +30,11 @@ internal sealed class DwarfOreSongIndex
     internal long BlocksRead, PaletteSkips, CacheHits;
     internal int CacheCount => cache.Count;
 
-    internal DwarfOreSongIndex(ICoreServerAPI api, int capacity)
+    internal DwarfOreSongIndex(ICoreServerAPI api, int capacity, bool moddedEquivalents)
     {
         this.api = api;
         this.capacity = Math.Clamp(capacity, 64, 1024);
-        lookup = OreSongRules.BuildLookup(api.World);
+        lookup = OreSongRules.BuildLookup(api.World, moddedEquivalents);
         api.Logger.Notification("[rfmechanics] Ore-Song server lookup: {0} ore/gem blocks.", lookup.Count);
     }
 
@@ -51,7 +51,10 @@ internal sealed class DwarfOreSongIndex
         insertionOrder.Clear();
     }
 
-    internal Query CreateQuery(BlockPos center, int radius) => new(center, radius, api.World.BlockAccessor.MapSizeY);
+    internal Query CreateQuery(BlockPos center, int radius, Dictionary<string, double>? weights, double bandPenalty)
+    {
+        return new Query(center, radius, api.World.BlockAccessor.MapSizeY, weights, bandPenalty);
+    }
 
     // Returns true when this quantum prepared/unpacked a new chunk. The owner also caps that
     // count, since an individual engine decompression cannot be preempted by our stopwatch.
@@ -181,28 +184,44 @@ internal sealed class DwarfOreSongIndex
         internal int Cursor;
         internal bool Incomplete;
         internal bool Done => Cursor >= Keys.Count;
+
+        internal Query(BlockPos center, int radius, int mapHeight, Dictionary<string, double>? weights, double bandPenalty)
+        {
+            this.center = center.Copy();
+            this.radius = radius;
+            weightKeys = weights?.Keys.ToArray() ?? Array.Empty<string>();
+            weightValues = weights?.Values.ToArray() ?? Array.Empty<double>();
+            this.bandPenalty = (double.IsFinite(bandPenalty) ? Math.Clamp(bandPenalty, 0.0, 4.0) : 0.25);
+            int num = Math.Max(0, center.Y - radius);
+            int num2 = Math.Min(mapHeight - 1, center.Y + radius);
+            int num3 = center.dimension * 1024;
+            for (int i = num >> 5; i <= num2 >> 5; i++)
+            {
+                for (int j = center.Z - radius >> 5; j <= center.Z + radius >> 5; j++)
+                {
+                    for (int k = center.X - radius >> 5; k <= center.X + radius >> 5; k++)
+                    {
+                        double num4 = (double)center.X + 0.5 - Math.Clamp((double)center.X + 0.5, k * 32, (k + 1) * 32);
+                        double num5 = (double)center.Y + 0.5 - Math.Clamp((double)center.Y + 0.5, i * 32, (i + 1) * 32);
+                        double num6 = (double)center.Z + 0.5 - Math.Clamp((double)center.Z + 0.5, j * 32, (j + 1) * 32);
+                        if (num4 * num4 + num5 * num5 + num6 * num6 <= (double)(radius * radius))
+                        {
+                            Keys.Add(new OreSongChunkKey(k, i + num3, j));
+                        }
+                    }
+                }
+            }
+            Keys.Sort((OreSongChunkKey a, OreSongChunkKey b) => ChunkDistance(a).CompareTo(ChunkDistance(b)));
+        }
         private readonly BlockPos center;
         private readonly int radius;
         private readonly Dictionary<(int Material, int Bearing, int Elevation, int Band), Impression> impressions = new();
 
-        internal Query(BlockPos center, int radius, int mapHeight)
-        {
-            this.center = center.Copy();
-            this.radius = radius;
-            int minY = Math.Max(0, center.Y - radius), maxY = Math.Min(mapHeight - 1, center.Y + radius);
-            int dimOffset = center.dimension * (BlockPos.DimensionBoundary / Size);
-            for (int y = minY >> 5; y <= maxY >> 5; y++)
-            for (int z = (center.Z - radius) >> 5; z <= (center.Z + radius) >> 5; z++)
-            for (int x = (center.X - radius) >> 5; x <= (center.X + radius) >> 5; x++)
-            {
-                double dx = center.X + 0.5 - Math.Clamp(center.X + 0.5, x * Size, (x + 1) * Size);
-                double dy = center.Y + 0.5 - Math.Clamp(center.Y + 0.5, y * Size, (y + 1) * Size);
-                double dz = center.Z + 0.5 - Math.Clamp(center.Z + 0.5, z * Size, (z + 1) * Size);
-                if (dx * dx + dy * dy + dz * dz <= radius * radius) Keys.Add(new(x, y + dimOffset, z));
-            }
-            // Stable ordering: incomplete results favour the ground closest to the listener.
-            Keys.Sort((a, b) => ChunkDistance(a).CompareTo(ChunkDistance(b)));
-        }
+        private readonly string[] weightKeys;
+
+        private readonly double[] weightValues;
+
+        private readonly double bandPenalty;
 
         private double ChunkDistance(OreSongChunkKey key)
         {
@@ -214,24 +233,44 @@ internal sealed class DwarfOreSongIndex
 
         internal void Accept(Cell cell)
         {
-            double dx = cell.X / cell.Count - center.X - 0.5;
-            double dy = cell.Y / cell.Count - center.Y - 0.5;
-            double dz = cell.Z / cell.Count - center.Z - 0.5;
-            double distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (distance > radius) return;
-            int band = distance < 12 ? 0 : distance < 32 ? 1 : distance < 64 ? 2 : 3;
-            int bearing = band == 0 ? 0 : ((int)Math.Round(Math.Atan2(dz, dx) * 6 / Math.PI) + 12) % 12;
-            double horizontal = Math.Sqrt(dx * dx + dz * dz);
-            int elevation = band == 0 || Math.Abs(dy) < Math.Max(8, horizontal * 0.35) ? 0 : Math.Sign(dy);
-            var key = (cell.Material.Id, bearing, elevation, band);
-            if (!impressions.TryGetValue(key, out var impression))
+            double weight = OreSongScoreRules.WeightFor(cell.Material.Name, weightKeys, weightValues);
+            if (!OreSongScoreRules.Sings(weight))
             {
-                if (impressions.Count >= 512) { Incomplete = true; return; }
-                impression = new Impression { Material = cell.Material, Bearing = bearing, Elevation = elevation, Band = band };
-                impressions[key] = impression;
+                return;
             }
-            impression.Count += cell.Count;
-            impression.Grade += cell.Grade;
+            double num = cell.X / (double)cell.Count - (double)center.X - 0.5;
+            double num2 = cell.Y / (double)cell.Count - (double)center.Y - 0.5;
+            double num3 = cell.Z / (double)cell.Count - (double)center.Z - 0.5;
+            double num4 = Math.Sqrt(num * num + num2 * num2 + num3 * num3);
+            if (num4 > (double)radius)
+            {
+                return;
+            }
+            int num5 = ((!(num4 < 12.0)) ? ((num4 < 32.0) ? 1 : ((num4 < 64.0) ? 2 : 3)) : 0);
+            int num6 = ((int)Math.Round(Math.Atan2(num3, num) * 6.0 / Math.PI) + 12) % 12;
+            double num7 = Math.Sqrt(num * num + num3 * num3);
+            int num8 = ((!(Math.Abs(num2) < Math.Max(8.0, num7 * 0.35))) ? Math.Sign(num2) : 0);
+            (int, int, int, int) key = (cell.Material.Id, num6, num8, num5);
+            if (!impressions.TryGetValue(key, out Impression value))
+            {
+                if (impressions.Count >= 512)
+                {
+                    Incomplete = true;
+                    return;
+                }
+                value = new Impression
+                {
+                    Material = cell.Material,
+                    Bearing = num6,
+                    Elevation = num8,
+                    Band = num5,
+                    Weight = weight,
+                    BandPenalty = bandPenalty
+                };
+                impressions[key] = value;
+            }
+            value.Count += cell.Count;
+            value.Grade += cell.Grade;
         }
 
         internal OreSongVoice[] Voices()
@@ -258,7 +297,11 @@ internal sealed class DwarfOreSongIndex
             internal OreSongMaterial Material;
             internal int Bearing, Elevation, Band, Count;
             internal double Grade;
-            internal double Score => (1 + Math.Min(Count, 32) / 32.0) / (1 + Band * 0.45);
+
+            internal double Weight;
+
+            internal double BandPenalty;
+            internal double Score => OreSongScoreRules.Score(Count, Band, Weight, BandPenalty);
         }
     }
 }

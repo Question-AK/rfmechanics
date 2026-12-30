@@ -18,27 +18,129 @@ namespace rfmechanics
         /// </summary>
         internal static List<EntityPlayer> GetNearbyGoblins(ICoreClientAPI capi, RFMechanicsConfig cfg, bool chargesOnly = false)
         {
-            var result = new List<EntityPlayer>();
-
-            EntityPlayer? self = capi.World.Player?.Entity;
-            if (self == null) return result;
-
-            float range = (float)GoblinAuraMath.FiniteClamp(cfg.GoblinRotFliesRange, 32, 16, 48);
-            BlockPos min = self.Pos.AsBlockPos.AddCopy(-range, -range, -range);
-            BlockPos max = self.Pos.AsBlockPos.AddCopy(range, range, range);
-
-            Entity[] nearby = capi.World.GetEntitiesInsideCuboid(min, max, e => e is EntityPlayer);
-            foreach (Entity e in nearby)
+            List<EntityPlayer> list = new List<EntityPlayer>();
+            EntityPlayer self = capi.World.Player?.Entity;
+            if (self == null)
             {
-                var player = (EntityPlayer)e;
-
-                if (player.Pos.Dimension == self.Pos.Dimension && HasVisual(player, cfg, chargesOnly))
-                    result.Add(player);
+                return list;
             }
+            Entity[] array = Nearby(capi, cfg, self, (Entity e) => e is EntityPlayer);
+            for (int num = 0; num < array.Length; num++)
+            {
+                EntityPlayer entityPlayer = (EntityPlayer)array[num];
+                if (entityPlayer.Pos.Dimension == self.Pos.Dimension && HasVisual(entityPlayer, cfg, chargesOnly))
+                {
+                    list.Add(entityPlayer);
+                }
+            }
+            if (HasVisual(self, cfg, chargesOnly) && !list.Exists((EntityPlayer p) => p.EntityId == self.EntityId))
+            {
+                list.Add(self);
+            }
+            return list;
+        }
 
-            if (HasVisual(self, cfg, chargesOnly) && !result.Exists(p => p.EntityId == self.EntityId)) result.Add(self);
+        internal static List<EntityPlayer> GetCoatedPlayers(ICoreClientAPI capi, RFMechanicsConfig cfg)
+        {
+            List<EntityPlayer> list = new List<EntityPlayer>();
+            EntityPlayer self = capi.World.Player?.Entity;
+            if (self == null)
+            {
+                return list;
+            }
+            Entity[] array = Nearby(capi, cfg, self, (Entity e) => e is EntityPlayer);
+            foreach (Entity entity in array)
+            {
+                if (entity.Pos.Dimension == self.Pos.Dimension && IsCoated(entity, cfg))
+                {
+                    list.Add((EntityPlayer)entity);
+                }
+            }
+            if (IsCoated(self, cfg) && !list.Exists((EntityPlayer p) => p.EntityId == self.EntityId))
+            {
+                list.Add(self);
+            }
+            return list;
+        }
 
-            return result;
+        internal static List<Entity> GetFesterMarked(ICoreClientAPI capi, RFMechanicsConfig cfg)
+        {
+            List<Entity> list = new List<Entity>();
+            EntityPlayer self = capi.World.Player?.Entity;
+            if (self == null)
+            {
+                return list;
+            }
+            Entity[] array = Nearby(capi, cfg, self, (Entity e) => e.Alive && GoblinFester.IsMarked(e));
+            foreach (Entity entity in array)
+            {
+                if (entity.Pos.Dimension == self.Pos.Dimension)
+                {
+                    list.Add(entity);
+                }
+            }
+            if (self.Alive && GoblinFester.IsMarked(self) && !list.Exists((Entity p) => p.EntityId == self.EntityId))
+            {
+                list.Add(self);
+            }
+            return list;
+        }
+
+        internal static List<Entity> GetAuraFlySources(ICoreClientAPI capi, RFMechanicsConfig cfg)
+        {
+            List<Entity> list = new List<Entity>();
+            EntityPlayer self = capi.World.Player?.Entity;
+            if (self == null)
+            {
+                return list;
+            }
+            Entity[] array = Nearby(capi, cfg, self, (Entity e) => e is EntityPlayer);
+            foreach (Entity entity in array)
+            {
+                if (entity.Pos.Dimension == self.Pos.Dimension && GoblinRotAuraState.ReadVisual(entity).Active)
+                {
+                    list.Add(entity);
+                }
+            }
+            if (GoblinRotAuraState.ReadVisual(self).Active && !list.Exists((Entity p) => p.EntityId == self.EntityId))
+            {
+                list.Add(self);
+            }
+            return list;
+        }
+
+        private static Entity[] Nearby(ICoreClientAPI capi, RFMechanicsConfig cfg, EntityPlayer self, ActionConsumable<Entity> match)
+        {
+            float num = (float)GoblinAuraMath.FiniteClamp(cfg.GoblinRotFliesRange, 32.0, 16.0, 48.0);
+            BlockPos startPos = self.Pos.AsBlockPos.AddCopy(0f - num, 0f - num, 0f - num);
+            BlockPos endPos = self.Pos.AsBlockPos.AddCopy(num, num, num);
+            return capi.World.GetEntitiesInsideCuboid(startPos, endPos, match);
+        }
+
+        private static bool IsCoated(Entity e, RFMechanicsConfig cfg)
+        {
+            if (!CoatedHand(e, left: false, cfg))
+            {
+                return CoatedHand(e, left: true, cfg);
+            }
+            return true;
+        }
+
+        internal static bool CoatedHand(Entity e, bool left, RFMechanicsConfig cfg)
+        {
+            if (!e.Alive || !(e is EntityAgent entityAgent))
+            {
+                return false;
+            }
+            if (!left)
+            {
+                return GoblinWeaponCoat.HitsLeft(entityAgent.RightHandItemSlot?.Itemstack) > 0;
+            }
+            if (cfg.EnableGoblinCoatOffhandCue)
+            {
+                return GoblinWeaponCoat.HitsLeft(entityAgent.LeftHandItemSlot?.Itemstack) > 0;
+            }
+            return false;
         }
 
         private static bool HasVisual(EntityPlayer player, RFMechanicsConfig cfg, bool chargesOnly) => chargesOnly

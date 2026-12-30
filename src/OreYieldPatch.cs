@@ -22,46 +22,28 @@ namespace rfmechanics
         private static bool loggedException = false;
 
         [HarmonyPrefix]
-        public static void Prefix(
-            Block __instance,
-            IWorldAccessor world,
-            BlockPos pos,
-            IPlayer byPlayer,
-            ref float dropQuantityMultiplier)
+        public static void Prefix(Block __instance, IWorldAccessor world, BlockPos pos, IPlayer byPlayer, ref float dropQuantityMultiplier)
         {
-            if (__instance.BlockMaterial != EnumBlockMaterial.Ore)
+            if (__instance.BlockMaterial != EnumBlockMaterial.Ore || byPlayer?.Entity == null)
+            {
                 return;
-
-            if (byPlayer?.Entity == null)
+            }
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null || !config.EnableOreCurve || world.Side != EnumAppSide.Server || !RaceTraits.HasTrait(byPlayer, config.DwarfTraitCode))
+            {
                 return;
-
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null)
-                return;
-
-            if (!cfg.EnableOreCurve)
-                return;
-
-            if (world.Side != EnumAppSide.Server)
-                return;
-
-            if (!RaceTraits.HasTrait(byPlayer, cfg.DwarfTraitCode))
-                return;
-
+            }
             try
             {
-                int y = pos.Y;
-                int seaLevel = world.SeaLevel;
-                double oreBonus = RFMechanicsModSystem.ComputeOreBonus(y, seaLevel);
-                dropQuantityMultiplier *= (float)(1.0 + oreBonus);
+                double num = RFMechanicsModSystem.ComputeOreBonus(RFMechanicsModSystem.ComputeDepthFrac(world.BlockAccessor, pos));
+                dropQuantityMultiplier *= (float)(1.0 + num);
             }
             catch (Exception ex)
             {
                 if (!loggedException)
                 {
                     loggedException = true;
-                    RFMechanicsModSystem.Api?.Logger?.Error(
-                        "[rfmechanics] Exception in OreYieldPatch: {0}", ex);
+                    RFMechanicsModSystem.Api?.Logger?.Error("[rfmechanics] Exception in OreYieldPatch: {0}", ex);
                 }
             }
         }

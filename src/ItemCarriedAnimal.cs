@@ -7,6 +7,8 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 using Vintagestory.API.Server;
 using Vintagestory.API.Util;
+using Newtonsoft.Json.Linq;
+using Vintagestory.API.Datastructures;
 
 namespace rfmechanics;
 
@@ -28,9 +30,20 @@ public sealed class ItemCarriedAnimal : Item
     public override void OnLoaded(ICoreAPI api)
     {
         base.OnLoaded(api);
-        Dictionary<string, ModelTransform>? poses = Attributes?[CreatureHeldPosesAttribute].AsObject<Dictionary<string, ModelTransform>>();
-        if (poses != null)
-            creatureHeldPoses = poses.Select(entry => (AssetLocation.Create(entry.Key), entry.Value.EnsureDefaultValues())).ToArray();
+        Dictionary<string, ModelTransform> dictionary = Attributes?["tpHandTransformByCreature"].AsObject<Dictionary<string, ModelTransform>>();
+        if (dictionary != null)
+        {
+            creatureHeldPoses = dictionary.Select((KeyValuePair<string, ModelTransform> entry) => (AssetLocation.Create(entry.Key), entry.Value.EnsureDefaultValues())).ToArray();
+        }
+        ApplyReticleSpeedMultiplier();
+    }
+
+    private void ApplyReticleSpeedMultiplier()
+    {
+        double num = HalfGiantAnimalCarryRules.ReticleSpeedMultiplier(RFMechanicsModSystem.Config?.HalfGiantThrowFullChargeSeconds ?? 2.0);
+        JObject jObject = (Attributes?.Token as JObject) ?? new JObject();
+        jObject["rangedWeaponsSpeedMul"] = num;
+        Attributes = new JsonObject(jObject);
     }
 
     public override void OnBeforeRender(ICoreClientAPI capi, ItemStack itemstack, EnumItemRenderTarget target, ref ItemRenderInfo renderinfo)

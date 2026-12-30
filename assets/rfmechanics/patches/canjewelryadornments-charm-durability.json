@@ -1,0 +1,9 @@
+[
+  {
+    "file": "canjewelry:itemtypes/cannecklace.json",
+    "op": "add",
+    "path": "/durability",
+    "dependsOn": [{ "modid": "canjewelryadornments" }],
+    "value": 150
+  }
+]

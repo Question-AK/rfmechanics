@@ -6,9 +6,7 @@ void main() {
     int category = int(floor(uv.x / 2.0));
     vec2 p = vec2(uv.x - float(category)*2.0, uv.y)*2.0-1.0;
     float mask;
-    if (category == 5) { // Fresh blood: narrow, pointed droplet.
-        mask = 1.0-smoothstep(0.55, 1.0, abs(p.x)*2.0+abs(p.y+0.12));
-    } else if (category == 2) { // Predator: paired sharp slashes.
+    if (category == 2) { // Predator: paired sharp slashes.
         float slashes = min(abs(p.x-p.y*0.35-0.3), abs(p.x-p.y*0.35+0.3));
         mask = (1.0-smoothstep(0.06,0.22,slashes))*(1.0-smoothstep(0.5,0.95,abs(p.y)));
     } else if (category == 4) { // Player: open ring.

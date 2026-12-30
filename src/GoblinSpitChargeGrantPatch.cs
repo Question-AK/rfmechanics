@@ -3,6 +3,7 @@ using HarmonyLib;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.GameContent;
+using Vintagestory.API.Datastructures;
 
 namespace rfmechanics
 {
@@ -18,7 +19,7 @@ namespace rfmechanics
     [HarmonyPatch(typeof(CollectibleObject), "tryEatStop")]
     public static class GoblinSpitChargeGrantPatch
     {
-        private const string SpitChargesKey = "rfmechanics:spitCharges";
+        internal const string SpitChargesKey = "rfmechanics:spitCharges";
         private const string RotFliesKey = "rfmechanics:rotFlies";
         private const string RotFliesUpdatedHoursKey = "rfmechanics:rotFliesUpdatedHours";
         private static bool loggedException = false;

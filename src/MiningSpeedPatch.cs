@@ -20,65 +20,66 @@ namespace rfmechanics
         private static bool loggedException = false;
 
         [HarmonyPostfix]
-        public static void Postfix(
-            ref float __result,
-            IItemStack itemstack,
-            BlockSelection blockSel,
-            Block block,
-            IPlayer forPlayer)
+        public static void Postfix(ref float __result, IItemStack itemstack, BlockSelection blockSel, Block block, IPlayer forPlayer)
         {
             if (forPlayer?.Entity == null)
+            {
                 return;
-
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null)
+            }
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null || blockSel?.Position == null || block == null)
+            {
                 return;
-
-            // Mirrors vanilla's own Ore/Stone check -- only apply either race's modifier to those materials.
-            if (blockSel?.Position == null || block == null)
+            }
+            EnumBlockMaterial blockMaterial = block.GetBlockMaterial(RFMechanicsModSystem.Api.World.BlockAccessor, blockSel.Position);
+            if ((blockMaterial != EnumBlockMaterial.Ore && blockMaterial != EnumBlockMaterial.Stone) || string.IsNullOrEmpty(forPlayer.Entity.WatchedAttributes.GetString("characterClass")))
+            {
                 return;
-
-            EnumBlockMaterial material = block.GetBlockMaterial(
-                RFMechanicsModSystem.Api.World.BlockAccessor, blockSel.Position);
-            if (material != EnumBlockMaterial.Ore && material != EnumBlockMaterial.Stone)
+            }
+            CharacterSystem modSystem = RFMechanicsModSystem.Api.ModLoader.GetModSystem<CharacterSystem>();
+            if (modSystem == null)
+            {
                 return;
-
-            // No class = not any race; overrides HasTrait's null-class-returns-true default.
-            string charClass = forPlayer.Entity.WatchedAttributes.GetString("characterClass");
-            if (charClass == null)
-                return;
-
-            var charSys = RFMechanicsModSystem.Api.ModLoader.GetModSystem<CharacterSystem>();
-            if (charSys == null)
-                return;
-
-            if (cfg.EnableMiningCurve && charSys.HasTrait(forPlayer, cfg.DwarfTraitCode))
+            }
+            if (config.EnableMiningCurve && modSystem.HasTrait(forPlayer, config.DwarfTraitCode))
             {
                 try
                 {
-                    int y = blockSel.Position.Y;
                     int seaLevel = RFMechanicsModSystem.Api.World.SeaLevel;
-                    double bonus = RFMechanicsModSystem.ComputeBonus(y, seaLevel);
-                    __result *= (float)(1.0 + bonus);
+                    double num = RFMechanicsModSystem.ComputeBonus(RFMechanicsModSystem.ComputeDepthFrac(forPlayer.Entity.World.BlockAccessor, blockSel.Position), blockSel.Position.Y, seaLevel);
+                    __result *= (float)(1.0 + num);
+                    return;
                 }
                 catch (Exception ex)
                 {
                     LogExceptionOnce(ex);
+                    return;
                 }
+            }
+            if (!config.EnableGoblinStonePenalty || !modSystem.HasTrait(forPlayer, config.GoblinTraitCode))
+            {
                 return;
             }
-
-            if (cfg.EnableGoblinStonePenalty && charSys.HasTrait(forPlayer, cfg.GoblinTraitCode))
+            try
             {
-                try
+                if (!config.EnableGoblinMiningClutterExempt || !GoblinMiningRules.Exempt(block.Code?.Path, IsClutterClass(block), config.GoblinMiningExemptCodePrefixes))
                 {
-                    __result *= (float)cfg.GoblinStoneMiningFactor;
-                }
-                catch (Exception ex)
-                {
-                    LogExceptionOnce(ex);
+                    __result *= (float)config.GoblinStoneMiningFactor;
                 }
             }
+            catch (Exception ex2)
+            {
+                LogExceptionOnce(ex2);
+            }
+        }
+
+        private static bool IsClutterClass(Block block)
+        {
+            if (!(block is BlockClutter))
+            {
+                return block is BlockClutterBookshelf;
+            }
+            return true;
         }
 
         private static void LogExceptionOnce(Exception ex)

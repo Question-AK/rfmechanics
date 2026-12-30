@@ -29,45 +29,54 @@ namespace rfmechanics
 
         public override void OnGameTick(float deltaTime)
         {
-            if (entity.World.Side != EnumAppSide.Server) return;
-
-            var cfg = RFMechanicsModSystem.Config;
-            if (cfg == null) return;
-            if (!cfg.EnableGoblinRotAura)
+            if (entity.World.Side != EnumAppSide.Server)
+            {
+                return;
+            }
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (config == null)
+            {
+                return;
+            }
+            if (!config.EnableGoblinRotAura)
             {
                 GoblinRotAuraRegistry.ClearSource(entity.EntityId);
+                GoblinNest.Set(entity.EntityId, value: false);
                 GoblinRotAuraState.Publish(entity, default);
                 return;
             }
-
             accum += deltaTime;
-            if (accum < cfg.GoblinRotAuraTickInterval) return;
-            accum = 0f;
-
-            Refresh(sweep: true);
+            if (!((double)accum < config.GoblinRotAuraTickInterval))
+            {
+                accum = 0f;
+                Refresh(sweep: true);
+            }
         }
 
         internal void Refresh(bool sweep = false)
         {
-            var cfg = RFMechanicsModSystem.Config;
-            if (entity.World.Side != EnumAppSide.Server || cfg == null) return;
-            if (!cfg.EnableGoblinRotAura || !entity.Alive || !IsGoblin())
+            RFMechanicsConfig config = RFMechanicsModSystem.Config;
+            if (entity.World.Side != EnumAppSide.Server || config == null)
+            {
+                return;
+            }
+            if (!config.EnableGoblinRotAura || !entity.Alive || !IsGoblin())
             {
                 GoblinRotAuraRegistry.ClearSource(entity.EntityId);
+                GoblinNest.Set(entity.EntityId, value: false);
                 GoblinRotAuraState.Publish(entity, default);
                 return;
             }
-
-            GoblinRotAuraState.Migrate(entity, cfg);
-            GoblinAuraShape shape = GoblinRotAuraState.Read(entity, cfg);
-            GoblinRotAuraState.Publish(entity, shape);
+            GoblinRotAuraState.Migrate(entity, config);
+            GoblinAuraShape shape = GoblinRotAuraState.Read(entity, config);
+            bool nest = (sweep ? GoblinNest.Evaluate(entity, shape.Active ? shape.Level : 0.0, config) : GoblinNest.IsNesting(entity.EntityId));
+            GoblinRotAuraState.Publish(entity, shape, nest);
             if (!shape.Active)
             {
                 GoblinRotAuraRegistry.ClearSource(entity.EntityId);
                 return;
             }
-
-            var source = new AuraSource
+            AuraSource auraSource = new AuraSource
             {
                 Pos = entity.Pos.AsBlockPos,
                 Center = entity.Pos.XYZ,
@@ -75,20 +84,18 @@ namespace rfmechanics
                 VerticalHalfExtent = shape.VerticalHalfExtent,
                 Intensity = shape.Intensity,
                 Fade = shape.Fade,
+                Level = (float)shape.Level,
                 UpdatedMs = entity.World.ElapsedMilliseconds
             };
-            GoblinRotAuraRegistry.SetSource(entity.EntityId, source);
-            if (!sweep) return;
-
-            // Logs every sweep (not a spam risk -- already throttled per-goblin) so real
-            // wall-clock cost under real load, with multiple goblins online, can be verified.
-            var sw = Stopwatch.StartNew();
-            SweepContainers(source, cfg);
-            SweepCarriedInventories(source, cfg);
-            sw.Stop();
-            RFMechanicsModSystem.Api?.Logger?.VerboseDebug(
-                "[rfmechanics] rot aura sweep: entityId={0} radius={1} verticalHalfExtent={2} tookMs={3:F2}",
-                entity.EntityId, source.Radius, source.VerticalHalfExtent, sw.Elapsed.TotalMilliseconds);
+            GoblinRotAuraRegistry.SetSource(entity.EntityId, auraSource);
+            if (sweep)
+            {
+                Stopwatch stopwatch = Stopwatch.StartNew();
+                SweepContainers(auraSource, config);
+                SweepCarriedInventories(auraSource, config);
+                stopwatch.Stop();
+                RFMechanicsModSystem.Api?.Logger?.VerboseDebug("[rfmechanics] rot aura sweep: entityId={0} radius={1} verticalHalfExtent={2} tookMs={3:F2}", entity.EntityId, auraSource.Radius, auraSource.VerticalHalfExtent, stopwatch.Elapsed.TotalMilliseconds);
+            }
         }
 
         // Primary clear path -- IsGoblin() going false only clears on the *next* tick, which
@@ -96,6 +103,7 @@ namespace rfmechanics
         public override void OnEntityDespawn(EntityDespawnData despawnData)
         {
             GoblinRotAuraRegistry.ClearSource(entity.EntityId);
+            GoblinNest.Set(entity.EntityId, value: false);
             base.OnEntityDespawn(despawnData);
         }
 

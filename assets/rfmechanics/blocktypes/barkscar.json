@@ -1,0 +1,26 @@
+{
+	code: "barkscar",
+	behaviors: [ {name: "Decor", properties: {sides: ["north", "east", "south", "west", "up", "down"], notFullFace: true, thickness: 0.0 }} ],
+	attributes: {
+		handbook: {
+			exclude: true
+		}
+	},
+	vertexFlags: {
+		zOffset: 1
+	},
+	renderpass: "Decor",
+	drawtype: "surfacelayer",
+	doNotRenderAtLod2: true,
+	sidesolid: { all: false },
+	sideopaque: { all: false },
+	blockmaterial: "Wood",
+	replaceable: 5500,
+	resistance: 0,
+	lightAbsorption: 0,
+	textures: {
+		all: { base: "block/barkscar" }
+	},
+	drops: [],
+	materialDensity: 400
+}
